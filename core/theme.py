@@ -204,7 +204,12 @@ h3{font-size:1.05rem!important}
 .st-key-area_estrategia{border-top:3px solid #f1b94e!important}
 
 /* botones de modulo (st.page_link) */
-[class*="st-key-area_"] [data-testid="stPageLink"] a{width:100%!important;box-sizing:border-box}
+[class*="st-key-area_"] [data-testid="stElementContainer"]:has([data-testid="stPageLink"]),
+[class*="st-key-area_"] [data-testid="stPageLink"],
+[class*="st-key-area_"] [data-testid="stPageLink"] > div{width:100%!important;max-width:100%!important}
+[class*="st-key-area_"] [data-testid="stPageLink"] a{width:100%!important;box-sizing:border-box;justify-content:flex-start}
+[class*="st-key-area_"] [data-testid="stPageLink"] a p,
+[class*="st-key-area_"] [data-testid="stPageLink"] a span{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
 [class*="st-key-area_"] [data-testid="stPageLink"] a,
 .st-key-migas [data-testid="stPageLink"] a{
  background:#1b3a54!important;border:1px solid #3d607a!important;border-radius:12px!important;
@@ -219,6 +224,17 @@ h3{font-size:1.05rem!important}
 .st-key-migas [data-testid="stPageLink"] a{margin:0!important;padding:6px 12px!important;display:inline-flex}
 .lk-crumb{font-size:.76rem;font-weight:700;letter-spacing:.14em;color:#a7f1e8!important}
 .lk-crumb em{font-style:normal;color:#fff!important}
+
+/* selector de idioma */
+.st-key-lang_selector{display:flex;justify-content:flex-end;margin:8px 0 -6px}
+.st-key-lang_selector [data-testid="stRadio"]{width:auto!important}
+.st-key-lang_selector [role="radiogroup"]{gap:0!important;border:1px solid #3d607a;border-radius:999px;padding:3px;
+ background:#12283e;flex-wrap:nowrap!important;overflow:visible!important;padding-bottom:3px!important}
+.st-key-lang_selector [role="radiogroup"] label{margin:0!important;padding:5px 14px!important;border-radius:999px;cursor:pointer}
+.st-key-lang_selector [role="radiogroup"] label > div:first-of-type{display:none!important}
+.st-key-lang_selector [role="radiogroup"] label p{font-size:.8rem!important;font-weight:700}
+.st-key-lang_selector [role="radiogroup"] label:has(input:checked){background:#59dfd0}
+.st-key-lang_selector [role="radiogroup"] label:has(input:checked) p{color:#091525!important}
 
 /* pagina "proximamente" */
 .lk-soon{border:1px dashed #4b6c84;border-radius:20px;padding:34px;margin-top:20px;
