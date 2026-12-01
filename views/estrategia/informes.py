@@ -39,7 +39,9 @@ st.markdown('''<style>
 .lk-tag{display:inline-block;font-size:.68rem;font-weight:800;letter-spacing:.08em;border-radius:999px;
  padding:2px 9px;margin-bottom:8px;border:1px solid #3d607a;color:#a7f1e8!important}
 .lk-note{font-size:.8rem;color:#c9d8e4!important;line-height:1.5}
-@media(max-width:760px){.lk-tk{padding:0 14px;font-size:.8rem}.lk-track{animation-duration:55s}}
+@media(max-width:760px){.lk-tk{padding:0 14px;font-size:.8rem}.lk-track{animation-duration:55s}
+ .st-key-kpi_mobile_fx [data-testid="stHorizontalBlock"]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+ .st-key-kpi_mobile_fx [data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{width:auto!important;min-width:0!important;flex:none!important}}
 </style>''', unsafe_allow_html=True)
 
 
@@ -162,13 +164,68 @@ with st.container(key='kpi_mobile'):
     for col, (lbl, val, d) in zip(cols, kpis):
         col.metric(lbl, val, d)
 
+# ============================================================================ triángulo cambiario (siempre visible)
+TASA_COP = {}            # pesos por unidad de cada moneda (ultimo dato)
+if fx is not None:
+    ult = fx.iloc[-1]
+    TASA_COP = {'COP': 1.0}
+    if 'TRM' in fx:
+        TASA_COP['USD'] = ult.TRM
+    if 'GBPCOP' in fx:
+        TASA_COP['GBP'] = ult.GBPCOP
+        TASA_COP['EUR'] = ult.EURCOP
+
+if fx is not None and {'TRM', 'GBPCOP', 'GBPUSD'} <= set(fx.columns):
+    st.markdown(tr('### 🔺 Triángulo cambiario · Peso, Libra y Dólar', '### 🔺 FX triangle · Peso, Pound and Dollar'))
+    st.caption(tr('La relación clave para una operación Colombia × Reino Unido. Cambio diario y del último mes.',
+                  'The key relationship for a Colombia × UK operation. Daily and last-month change.'))
+    pares_t = [('GBPCOP', 'GBP/COP', tr('pesos por libra', 'pesos per pound'), 2),
+               ('TRM', 'USD/COP', tr('pesos por dólar (TRM)', 'pesos per dollar (TRM)'), 2),
+               ('GBPUSD', 'GBP/USD', tr('dólares por libra', 'dollars per pound'), 4),
+               ('EURCOP', 'EUR/COP', tr('pesos por euro', 'pesos per euro'), 2)]
+    with st.container(key='kpi_mobile_fx'):
+        cols = st.columns(4, gap='medium')
+        for col, (c, nombre, desc, dec) in zip(cols, pares_t):
+            v, cd = ultimo_y_cambio(fx, c)
+            cm = mk.variacion(fx[['date', c]].rename(columns={c: 'close'}), 30)
+            col.metric(f'{nombre} · {desc}', fmt(v, dec),
+                       (pct(cd) + tr(' hoy', ' today')) if cd is not None else None)
+            col.caption(tr('1 mes: ', '1 month: ') + pct(cm))
+
+    g1, g2 = st.columns([3, 2], gap='large')
+    with g1:
+        per_fx = st.radio(tr('Periodo', 'Period'), ['1M', '3M', '6M', '1A' if idioma() == 'es' else '1Y'],
+                          index=2, horizontal=True, key='fx_periodo')
+        dias_fx = {'1M': 31, '3M': 92, '6M': 183}.get(per_fx, 366)
+        r = fx[fx.date >= fx.date.max() - pd.Timedelta(days=dias_fx)]
+        fig = go.Figure()
+        for c, nombre, color in (('GBPCOP', 'GBP/COP', GOLD), ('TRM', 'USD/COP', AQUA),
+                                 ('EURCOP', 'EUR/COP', '#c0a7ff'), ('GBPUSD', 'GBP/USD', SKY)):
+            if c in r and not r[c].dropna().empty:
+                base100 = r[c] / r[c].iloc[0] * 100
+                fig.add_trace(go.Scatter(x=r.date, y=base100, name=nombre, mode='lines', line=dict(color=color, width=2.6),
+                                         customdata=r[c], hovertemplate=nombre + ': %{customdata:,.2f} (%{y:.1f})<extra></extra>'))
+        fig.add_hline(y=100, line=dict(color='#4b6c84', dash='dot', width=1))
+        st.plotly_chart(layout(fig, 330, tr('Índice (inicio = 100)', 'Index (start = 100)')), use_container_width=True,
+                        config=cfg(), key='fx_triangulo')
+        st.caption(tr('Por encima de 100 = la moneda extranjera se encareció frente al peso (o la libra frente al dólar).',
+                      'Above 100 = the foreign currency got more expensive vs the peso (or the pound vs the dollar).'))
+    with g2:
+        st.markdown(tr('**Convertidor**', '**Converter**'))
+        monto = st.number_input(tr('Monto', 'Amount'), min_value=0.0, value=1000.0, step=100.0, key='conv_monto')
+        desde = st.selectbox(tr('Moneda', 'Currency'), list(TASA_COP), index=list(TASA_COP).index('GBP'), key='conv_desde')
+        en_cop = monto * TASA_COP[desde]
+        for destino in TASA_COP:
+            if destino != desde:
+                st.metric(f'{fmt(monto, 2)} {desde} →', f'{fmt(en_cop / TASA_COP[destino], 2)} {destino}')
+
 # ============================================================================ pestañas
 t_cacao, t_fx, t_mapa, t_comp, t_proc, t_news, t_elas = st.tabs([
-    tr('🍫 Cacao', '🍫 Cocoa'), tr('💱 Divisas', '💱 FX'), tr('🌍 Presencia y mercados', '🌍 Footprint & markets'),
+    tr('🍫 Cacao y demanda', '🍫 Cocoa & demand'), tr('💱 Divisas', '💱 FX'), tr('🌍 Presencia y mercados', '🌍 Footprint & markets'),
     tr('🇬🇧 Competencia UK', '🇬🇧 UK competitors'), tr('🏭 Precios de proceso', '🏭 Processing prices'),
     tr('📰 Noticias', '📰 News'), tr('📐 Elasticidad', '📐 Elasticity')])
 
-# ---------------------------------------------------------------------------- CACAO
+# ---------------------------------------------------------------------------- CACAO Y DEMANDA
 with t_cacao:
     if cacao_fx is None and cacao is None:
         st.info(tr('El precio diario del cacao no está disponible ahora.', 'Daily cocoa price is unavailable right now.'))
@@ -180,80 +237,143 @@ with t_cacao:
             conversiones['EUR'] = base.close / base.EURUSD
         if 'TRM' in base:
             conversiones['COP'] = base.close * base.TRM / 1000
-        a, b = st.columns([3, 2])
-        moneda = a.radio(tr('Moneda', 'Currency'), list(conversiones), horizontal=True, key='est_moneda')
-        periodo = b.radio(tr('Periodo', 'Period'), ['3M', '6M', '1A' if idioma() == 'es' else '1Y'],
-                          index=2, horizontal=True, key='est_periodo')
+        periodo = st.radio(tr('Periodo', 'Period'), ['3M', '6M', '1A' if idioma() == 'es' else '1Y'],
+                           index=2, horizontal=True, key='est_periodo')
         dias = {'3M': 92, '6M': 183}.get(periodo, 366)
-        conv = conversiones[moneda]
-        serie = pd.DataFrame({'date': base.date, 'close': pd.to_numeric(conv, errors='coerce')}).dropna()
-        serie = serie[serie.date >= serie.date.max() - pd.Timedelta(days=dias)]
-        unidad = 'COP/kg' if moneda == 'COP' else f'{moneda}/t'
-        if serie.empty:
-            st.info(tr('No hay tipo de cambio para convertir a esa moneda.', 'No FX rate available for that currency.'))
-        else:
-            fig = go.Figure(go.Scatter(x=serie.date, y=serie.close, mode='lines', line=dict(color=GOLD, width=2.6),
-                                       fill='tozeroy', fillcolor='rgba(241,185,78,.08)',
-                                       hovertemplate='%{x|%d %b %Y}<br>%{y:,.0f} ' + unidad + '<extra></extra>'))
-            fig.update_yaxes(range=[serie.close.min() * 0.95, serie.close.max() * 1.03])
-            st.plotly_chart(layout(fig, 380, unidad), use_container_width=True, config=cfg())
-            s1, s2, s3, s4, s5 = st.columns(5)
-            s1.metric(tr('1 mes', '1 month'), pct(mk.variacion(serie, 30)))
-            s2.metric(tr('3 meses', '3 months'), pct(mk.variacion(serie, 91)))
-            s3.metric(tr('Volatilidad 30d', '30d volatility'), pct(mk.volatilidad_anual(serie)))
-            s4.metric(tr('Máximo periodo', 'Period high'), fmt(serie.close.max(), 0))
-            s5.metric(tr('Mínimo periodo', 'Period low'), fmt(serie.close.min(), 0))
+        ventana = base.date >= base.date.max() - pd.Timedelta(days=dias)
 
-        # ¿Que movio el costo en pesos? precio internacional vs. tasa de cambio (ultimos 3 meses)
-        if cacao_fx is not None and 'TRM' in cacao_fx:
-            d = cacao_fx.dropna(subset=['TRM'])
+        st.markdown(tr('#### El mismo cacao, cuatro monedas', '#### Same cocoa, four currencies'))
+        st.caption(tr('Índice base 100 al inicio del periodo. Si las líneas se separan, la tasa de cambio está moviendo el costo.',
+                      'Index base 100 at the start of the period. When lines diverge, the exchange rate is moving the cost.'))
+        fig = go.Figure()
+        colores_m = {'USD': AQUA, 'GBP': GOLD, 'EUR': '#c0a7ff', 'COP': ROJO}
+        unidades = {'USD': 'USD/t', 'GBP': 'GBP/t', 'EUR': 'EUR/t', 'COP': 'COP/kg'}
+        resumen = []
+        for mon, serie_m in conversiones.items():
+            s_m = pd.DataFrame({'date': base.date[ventana], 'close': pd.to_numeric(serie_m[ventana], errors='coerce')}).dropna()
+            if s_m.empty:
+                continue
+            fig.add_trace(go.Scatter(x=s_m.date, y=s_m.close / s_m.close.iloc[0] * 100, name=mon, mode='lines',
+                                     line=dict(color=colores_m[mon], width=3 if mon in ('GBP', 'COP') else 2),
+                                     customdata=s_m.close,
+                                     hovertemplate=mon + ': %{customdata:,.0f} ' + unidades[mon] + ' (%{y:.1f})<extra></extra>'))
+            resumen.append((mon, s_m.close.iloc[-1], (s_m.close.iloc[-1] / s_m.close.iloc[0] - 1) * 100,
+                            mk.volatilidad_anual(s_m)))
+        fig.add_hline(y=100, line=dict(color='#4b6c84', dash='dot', width=1))
+        st.plotly_chart(layout(fig, 380, tr('Índice (inicio = 100)', 'Index (start = 100)')), use_container_width=True,
+                        config=cfg(), key='cacao_monedas')
+        cols = st.columns(len(resumen))
+        for col, (mon, v, cambio, vol) in zip(cols, resumen):
+            col.metric(f'{tr("Cacao en", "Cocoa in")} {unidades[mon]}', fmt(v, 0), pct(cambio) + tr(' en el periodo', ' in period'))
+            col.caption(tr('Volatilidad 30d: ', '30d volatility: ') + pct(vol))
+
+        # ¿Que movio el costo en pesos y en libras? precio internacional vs. tasa de cambio (ultimos 3 meses)
+        if cacao_fx is not None and {'TRM', 'GBPUSD'} <= set(cacao_fx.columns):
+            d = cacao_fx.dropna(subset=['TRM', 'GBPUSD'])
             ref = d[d.date <= d.date.max() - pd.Timedelta(days=91)]
             if not ref.empty:
                 p0, p1 = ref.close.iloc[-1], d.close.iloc[-1]
-                t0, t1 = ref.TRM.iloc[-1], d.TRM.iloc[-1]
-                ef_precio, ef_tasa = (p1 / p0 - 1) * 100, (t1 / t0 - 1) * 100
-                total = ((p1 * t1) / (p0 * t0) - 1) * 100
-                st.markdown(tr('#### ¿Qué movió el costo del cacao en pesos? (3 meses)',
-                               '#### What moved cocoa cost in pesos? (3 months)'))
-                m1, m2, m3 = st.columns(3)
+                ef_precio = (p1 / p0 - 1) * 100
+                ef_trm = (d.TRM.iloc[-1] / ref.TRM.iloc[-1] - 1) * 100
+                ef_gbp = (ref.GBPUSD.iloc[-1] / d.GBPUSD.iloc[-1] - 1) * 100   # libras por dolar
+                st.markdown(tr('#### ¿Qué movió el costo del cacao? (3 meses)', '#### What moved cocoa cost? (3 months)'))
+                m1, m2, m3, m4 = st.columns(4)
                 m1.metric(tr('Precio internacional (USD)', 'International price (USD)'), pct(ef_precio))
-                m2.metric(tr('Tasa de cambio (TRM)', 'Exchange rate (TRM)'), pct(ef_tasa))
-                m3.metric(tr('Costo total en COP', 'Total cost in COP'), pct(total))
-                st.caption(tr('El costo en pesos combina el precio en dólares y la TRM: (1 + precio) × (1 + tasa) − 1.',
-                              'Peso cost combines the dollar price and the TRM: (1 + price) × (1 + rate) − 1.'))
+                m2.metric(tr('Efecto TRM (peso)', 'TRM effect (peso)'), pct(ef_trm))
+                m3.metric(tr('Costo total en COP', 'Total cost in COP'), pct(((1 + ef_precio / 100) * (1 + ef_trm / 100) - 1) * 100))
+                m4.metric(tr('Costo total en GBP', 'Total cost in GBP'), pct(((1 + ef_precio / 100) * (1 + ef_gbp / 100) - 1) * 100))
+                st.caption(tr('Costo en otra moneda = (1 + cambio del precio en USD) × (1 + cambio de la tasa) − 1.',
+                              'Cost in another currency = (1 + USD price change) × (1 + FX change) − 1.'))
 
-    st.markdown(tr('#### Tendencia de largo plazo · precio mensual (FMI)', '#### Long-term trend · monthly price (IMF)'))
-    m = mk.cacao_mensual_fmi()
-    if m is None:
-        st.info(tr('La serie mensual del FMI no está disponible ahora.', 'The IMF monthly series is unavailable right now.'))
-    else:
-        m = m[m.date >= '2015-01-01']
-        fig = go.Figure(go.Scatter(x=m.date, y=m.close, mode='lines', line=dict(color=SKY, width=2.4),
-                                   hovertemplate='%{x|%b %Y}<br>%{y:,.0f} USD/t<extra></extra>'))
-        st.plotly_chart(layout(fig, 300, 'USD/t'), use_container_width=True, config=cfg())
-
-    st.markdown(tr('#### Otras materias primas · índice base 100 (6 meses)', '#### Other commodities · index base 100 (6 months)'))
+    # ---------------- ¿Esta creciendo el consumo?
+    st.markdown('---')
+    st.markdown(tr('### 📈 ¿Está creciendo el consumo de cacao?', '### 📈 Is cocoa consumption growing?'))
+    st.caption(tr('La molienda (cacao que procesan las plantas) es el mejor indicador de consumo. Variación frente al mismo trimestre del año anterior.',
+                  'Grindings (cocoa processed by plants) are the best proxy for consumption. Change vs the same quarter a year earlier.'))
     fig = go.Figure()
-    for sim, color in (('CC=F', GOLD), ('KC=F', '#c0a7ff'), ('SB=F', AQUA)):
-        d = fut.get(sim)
-        if d is None:
-            continue
-        d = d[d.date >= d.date.max() - pd.Timedelta(days=183)]
-        es, en, _ = mk.FUTUROS[sim]
-        fig.add_trace(go.Scatter(x=d.date, y=d.close / d.close.iloc[0] * 100, name=tr(es, en), mode='lines',
-                                 line=dict(color=color, width=2.2), hovertemplate='%{y:.1f}<extra>' + tr(es, en) + '</extra>'))
-    if fig.data:
-        fig.add_hline(y=100, line=dict(color='#4b6c84', dash='dot', width=1))
-        st.plotly_chart(layout(fig, 300), use_container_width=True, config=cfg())
+    colores_r = {'Europa': SKY, 'Asia': GOLD, 'Norteamérica': AQUA}
+    trims = ed.MOLIENDA_YOY['trimestres']
+    for region in ('Europa', 'Asia', 'Norteamérica'):
+        vals = ed.MOLIENDA_YOY[region]
+        fig.add_trace(go.Bar(x=trims, y=[v if v is not None else 0 for v in vals], name=tr(region, ed.MOLIENDA_EN[region]),
+                             marker_color=colores_r[region],
+                             text=[(('+' if v >= 0 else '') + fmt(v, 1) + '%') if v is not None else 'n/d' for v in vals],
+                             textposition='outside', hovertemplate='%{x}: %{text}<extra>' + tr(region, ed.MOLIENDA_EN[region]) + '</extra>'))
+    fig.update_layout(barmode='group')
+    fig.add_hline(y=0, line=dict(color='#9fb6c9', width=1))
+    st.plotly_chart(layout(fig, 340, tr('Variación anual (%)', 'Year-on-year change (%)')), use_container_width=True,
+                    config=cfg(), key='molienda')
+    st.markdown('<div class="lk-note">' + tr(ed.LECTURA_MOLIENDA) + '</div>', unsafe_allow_html=True)
 
-    _nota1 = tr(
-        "<b>Sobre Londres y las regiones:</b> el contrato de cacao de ICE Londres (en GBP/t) no tiene una fuente pública gratuita. "
-        "Por eso se muestra el contrato de ICE Nueva York convertido a libras con la tasa del Banco Central Europeo (<i>equivalente</i>). "
-        "La serie mensual del FMI corresponde al precio indicativo de la ICCO, que promedia Londres y Nueva York.",
-        "<b>About London and regions:</b> the ICE London cocoa contract (GBP/t) has no free public source. "
-        "The ICE New York contract is therefore shown converted to sterling at European Central Bank rates (<i>equivalent</i>). "
-        "The IMF monthly series follows the ICCO indicator price, which averages London and New York.")
-    st.markdown('<div class="lk-note">' + _nota1 + '</div>', unsafe_allow_html=True)
+    # ---------------- Especulacion
+    st.markdown('---')
+    st.markdown(tr('### 🎲 ¿Qué están apostando los especuladores?', '### 🎲 What are speculators betting on?'))
+    cot = mk.especulacion_cacao()
+    if cot is None or cot.empty:
+        st.info(tr('El informe de la CFTC no está disponible ahora.', 'The CFTC report is unavailable right now.'))
+    else:
+        ult, prev = cot.iloc[-1], cot.iloc[-2] if len(cot) > 1 else cot.iloc[-1]
+        rango = cot.mm_net.tail(156)
+        percentil = (rango < ult.mm_net).mean() * 100
+        e1, e2, e3, e4 = st.columns(4)
+        e1.metric(tr('Posición neta de fondos', 'Funds net position'), fmt(ult.mm_net, 0) + tr(' contratos', ' contracts'),
+                  fmt(ult.mm_net - prev.mm_net, 0) + tr(' vs semana previa', ' vs prior week'))
+        e2.metric(tr('% del interés abierto', '% of open interest'), pct(ult.mm_pct_oi))
+        e3.metric(tr('Posición de la industria', 'Industry position'), fmt(ult.com_net, 0))
+        e4.metric(tr('Percentil 3 años', '3-year percentile'), fmt(percentil, 0))
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=cot.date, y=cot.mm_net, name=tr('Fondos (neto)', 'Funds (net)'),
+                             marker_color=[AQUA if v >= 0 else ROJO for v in cot.mm_net],
+                             hovertemplate='%{x|%d %b %Y}<br>%{y:,.0f}<extra>' + tr('Fondos', 'Funds') + '</extra>'))
+        if cacao is not None:
+            cc = cacao[cacao.date >= cot.date.min()]
+            fig.add_trace(go.Scatter(x=cc.date, y=cc.close, name=tr('Precio cacao (USD/t)', 'Cocoa price (USD/t)'),
+                                     yaxis='y2', mode='lines', line=dict(color=GOLD, width=2.2),
+                                     hovertemplate='%{y:,.0f} USD/t<extra></extra>'))
+        layout(fig, 360, tr('Contratos netos', 'Net contracts'))
+        fig.update_layout(yaxis2=dict(overlaying='y', side='right', showgrid=False, title='USD/t'))
+        st.plotly_chart(fig, use_container_width=True, config=cfg(), key='cot')
+        if ult.mm_net < 0:
+            lectura = tr(f'Los fondos están <b>en corto</b> (apuestan a que el cacao baje). Están en el percentil {fmt(percentil, 0)} de los últimos 3 años. '
+                         'Cuando los fondos están muy en corto y llega una mala noticia de cosecha, suelen cerrar posiciones de golpe y el precio rebota: buen momento para revisar coberturas.',
+                         f'Funds are <b>net short</b> (betting on lower cocoa prices), at the {fmt(percentil, 0)}th percentile of the last 3 years. '
+                         'When funds are very short and bad crop news arrives, they tend to cover fast and price rebounds: a good moment to review hedges.')
+        else:
+            lectura = tr(f'Los fondos están <b>en largo</b> (apuestan a que el cacao suba), en el percentil {fmt(percentil, 0)} de los últimos 3 años. '
+                         'Un posicionamiento largo extremo aumenta el riesgo de caídas bruscas si mejoran las cosechas.',
+                         f'Funds are <b>net long</b> (betting on higher cocoa prices), at the {fmt(percentil, 0)}th percentile of the last 3 years. '
+                         'Extreme long positioning raises the risk of sharp falls if crops improve.')
+        st.markdown('<div class="lk-note">' + lectura + ' ' + tr(f'Informe CFTC del {ult.date:%d %b %Y}, publicado cada viernes.',
+                                                                    f'CFTC report of {ult.date:%d %b %Y}, published every Friday.') + '</div>',
+                    unsafe_allow_html=True)
+
+    # ---------------- Quien domina
+    st.markdown('---')
+    st.markdown(tr('### 🏭 ¿Quién domina el procesamiento mundial?', '### 🏭 Who dominates global processing?'))
+    cols = st.columns(3, gap='medium')
+    for col, (nombre, pais_es, pais_en, texto) in zip(cols, ed.PROCESADORES):
+        col.markdown(f'<div class="lk-card"><span class="lk-tag">{tr(pais_es, pais_en).upper()}</span><h4>{nombre}</h4>'
+                     f'<div class="lk-note">{tr(texto)}</div></div>', unsafe_allow_html=True)
+    st.caption(tr('Luker compite en un nicho distinto: chocolate fino de aroma hecho en origen, frente a volumen y precio de los tres grandes.',
+                  'Luker competes in a different niche: fine-flavour chocolate made at origin, versus the volume and price of the big three.'))
+
+    # ---------------- Clientes
+    st.markdown('---')
+    st.markdown(tr('### 🤝 Clientes actuales y potenciales', '### 🤝 Current and potential customers'))
+    c_a, c_p = st.columns(2, gap='large')
+    with c_a:
+        st.markdown(tr('**Clientes actuales (públicos)**', '**Current customers (public)**'))
+        for nombre, pais, seg_es, seg_en, det_es, det_en in ed.CLIENTES_ACTUALES:
+            st.markdown(f'<div class="lk-card" style="border-left:3px solid {AQUA}"><span class="lk-tag">{pais} · '
+                        f'{tr(seg_es, seg_en).upper()}</span><h4>{nombre}</h4><div class="lk-note">{tr(det_es, det_en)}</div></div>',
+                        unsafe_allow_html=True)
+    with c_p:
+        st.markdown(tr('**Clientes potenciales (propuesta)**', '**Potential customers (proposal)**'))
+        for titulo, texto in ed.CLIENTES_POTENCIALES:
+            st.markdown(f'<div class="lk-card" style="border-left:3px solid {GOLD}"><h4>{tr(titulo)}</h4>'
+                        f'<div class="lk-note">{tr(texto)}</div></div>', unsafe_allow_html=True)
+    st.caption(tr('Clientes actuales tomados de anuncios públicos; los potenciales son una propuesta de análisis para validar con el equipo comercial.',
+                  'Current customers taken from public announcements; potential ones are an analysis proposal to validate with the sales team.'))
 
 # ---------------------------------------------------------------------------- DIVISAS
 with t_fx:
