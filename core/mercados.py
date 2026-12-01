@@ -62,18 +62,19 @@ def futuro(simbolo: str, rango: str = '1y'):
 # ----------------------------------------------------------------------------- divisas
 @st.cache_data(ttl=3600, show_spinner=False)
 def divisas_bce(dias: int = 400):
-    """USD->EUR y USD->GBP diarios (BCE). Devuelve DataFrame [date, EURUSD, GBPUSD, EURGBP] o None."""
+    """Tasas diarias del BCE: EURUSD, GBPUSD, EURGBP y unidades por dolar de JPY, CNY y CHF. DataFrame o None."""
     inicio = (date.today() - timedelta(days=dias)).isoformat()
     for base in ('https://api.frankfurter.dev/v1', 'https://api.frankfurter.app'):
         try:
-            j = _get(f'{base}/{inicio}..', params={'from': 'USD', 'to': 'EUR,GBP'}).json()
-            filas = [{'date': pd.Timestamp(k), 'usd_eur': v['EUR'], 'usd_gbp': v['GBP']}
+            j = _get(f'{base}/{inicio}..', params={'from': 'USD', 'to': 'EUR,GBP,JPY,CNY,CHF'}).json()
+            filas = [{'date': pd.Timestamp(k), 'usd_eur': v['EUR'], 'usd_gbp': v['GBP'],
+                      'USDJPY': v.get('JPY'), 'USDCNY': v.get('CNY'), 'USDCHF': v.get('CHF')}
                      for k, v in j['rates'].items()]
             d = pd.DataFrame(filas).sort_values('date')
             d['EURUSD'] = 1 / d.usd_eur          # dolares por euro
             d['GBPUSD'] = 1 / d.usd_gbp          # dolares por libra
             d['EURGBP'] = d.usd_gbp / d.usd_eur  # libras por euro
-            return d[['date', 'EURUSD', 'GBPUSD', 'EURGBP']].reset_index(drop=True)
+            return d[['date', 'EURUSD', 'GBPUSD', 'EURGBP', 'USDJPY', 'USDCNY', 'USDCHF']].reset_index(drop=True)
         except Exception:
             continue
     return None
@@ -104,7 +105,7 @@ def tabla_divisas():
         return bce.assign(date=bce.date.astype('datetime64[ns]'))
     bce['date'] = bce.date.astype('datetime64[ns]')
     t['date'] = t.date.astype('datetime64[ns]')
-    d = pd.merge(bce, t, on='date', how='outer').sort_values('date').ffill().dropna()
+    d = pd.merge(bce, t, on='date', how='outer').sort_values('date').ffill().dropna(subset=['EURUSD', 'GBPUSD', 'TRM'])
     d['EURCOP'] = d.EURUSD * d.TRM
     d['GBPCOP'] = d.GBPUSD * d.TRM
     return d.reset_index(drop=True)
@@ -185,6 +186,43 @@ def especulacion_cacao(semanas: int = 156):
         out['com_net'] = out.com_long - out.com_short
         out['mm_pct_oi'] = out.mm_net / out.oi * 100
         return out.dropna(subset=['mm_net']).sort_values('date').reset_index(drop=True)
+    except Exception:
+        return None
+
+
+# ----------------------------------------------------------------------------- macro Reino Unido / EE. UU.
+ONS_SERIES = {'cpi_uk': 'd7g7',          # IPC Reino Unido, tasa anual
+              'cpi_choc_uk': 'd7ho'}     # IPC Reino Unido 01.1.8 azucar, chocolate y confiteria, tasa anual
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def ons_mensual(clave: str):
+    """Serie mensual de la ONS (CSV oficial). DataFrame [date, value] o None."""
+    import csv
+    import re
+    try:
+        txt = _get('https://www.ons.gov.uk/generator',
+                   params={'format': 'csv', 'uri': f'/economy/inflationandpriceindices/timeseries/{ONS_SERIES[clave]}/mm23'}).text
+        filas = []
+        for fila in csv.reader(io.StringIO(txt)):
+            if len(fila) >= 2 and re.fullmatch(r'\d{4} [A-Z]{3}', fila[0].strip()):
+                filas.append((pd.to_datetime(fila[0].strip().title(), format='%Y %b'), pd.to_numeric(fila[1], errors='coerce')))
+        d = pd.DataFrame(filas, columns=['date', 'value']).dropna()
+        return d.sort_values('date').reset_index(drop=True) if not d.empty else None
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def ipc_eeuu():
+    """Inflacion anual de EE. UU. (CPI-U, BLS via FRED). DataFrame [date, value] o None."""
+    try:
+        d = pd.read_csv(io.StringIO(_get('https://fred.stlouisfed.org/graph/fredgraph.csv', params={'id': 'CPIAUCSL'}).text))
+        d.columns = ['date', 'idx']
+        d['date'] = pd.to_datetime(d.date)
+        d['idx'] = pd.to_numeric(d.idx, errors='coerce')
+        d['value'] = (d.idx / d.idx.shift(12) - 1) * 100
+        return d[['date', 'value']].dropna().reset_index(drop=True)
     except Exception:
         return None
 

@@ -207,6 +207,56 @@ CLIENTES_POTENCIALES = [
       'Where grindings grow fastest; Lyra (Slovakia) opens the logistics door.')),
 ]
 
+# ------------------------------------------------------------------ economias para comparar el costo del cacao
+# codigo moneda, (nombre ES, EN), bandera, columna de unidades locales por USD (None = USD; 'inv:X' = 1/X)
+ECONOMIAS = [
+    ('GBP', ('Reino Unido', 'United Kingdom'), '🇬🇧', 'inv:GBPUSD'),
+    ('COP', ('Colombia', 'Colombia'), '🇨🇴', 'TRM'),
+    ('USD', ('Estados Unidos', 'United States'), '🇺🇸', None),
+    ('EUR', ('Eurozona', 'Eurozone'), '🇪🇺', 'inv:EURUSD'),
+    ('CHF', ('Suiza', 'Switzerland'), '🇨🇭', 'USDCHF'),
+    ('JPY', ('Japón', 'Japan'), '🇯🇵', 'USDJPY'),
+    ('CNY', ('China', 'China'), '🇨🇳', 'USDCNY'),
+]
+
+# ------------------------------------------------------------------ contexto macro (curado; UK y EE. UU. se completan en vivo si hay datos)
+# (pais ES, EN, bandera, inflacion %, fecha inflacion, tasa politica, nota ES, nota EN)
+MACRO = [
+    ('Reino Unido', 'United Kingdom', '🇬🇧', 3.6, 'oct 2026', '4,00%',
+     'El Banco de Inglaterra subió la tasa a 4% el 5 nov 2026 (primera alza desde 2023) y proyecta inflación cercana a 5% a mediados de 2027.',
+     'The Bank of England raised Bank Rate to 4% on 5 Nov 2026 (first hike since 2023) and projects inflation near 5% by mid-2027.'),
+    ('Colombia', 'Colombia', '🇨🇴', 6.30, 'oct 2026', '12,25%',
+     'BanRep subió 300 pb en 2026 y mantiene 12,25%; su equipo técnico proyecta inflación de 7,1% para 2026.',
+     'BanRep has hiked 300 bp in 2026 and holds at 12.25%; its staff forecasts 7.1% inflation for 2026.'),
+    ('Estados Unidos', 'United States', '🇺🇸', None, 'oct 2026', '3,75–4,00%',
+     'El IPC subió 0,4% en octubre (núcleo 0,3% por tercer mes); el mercado descuenta un alza de la Fed en diciembre.',
+     'CPI rose 0.4% in October (core 0.3% for a third month); markets price a Fed hike in December.'),
+    ('Eurozona', 'Eurozone', '🇪🇺', None, '—', '—',
+     'El BCE también se inclina por subir tasas en diciembre: ciclo global de endurecimiento por la energía.',
+     'The ECB is also leaning towards a December hike: a global tightening cycle driven by energy.'),
+]
+
+UK_CONSUMO = (
+    '<b>¿Y el Reino Unido?</b> No reporta molienda por separado: está dentro del bloque europeo, el más débil de 2026. '
+    'En las tiendas, el volumen de chocolate se quedó plano en 2025 mientras los precios subieron con fuerza (Mintel), '
+    'pero el segmento premium es el que más crece (6,45% anual 2026–2031). Mensaje para Luker: menos volumen masivo, '
+    'más valor por origen y trazabilidad.',
+    '<b>What about the UK?</b> It does not report grindings separately: it sits within the European bloc, the weakest in 2026. '
+    'In stores, chocolate volume was flat in 2025 while prices rose sharply (Mintel), but premium is the fastest-growing '
+    'segment (6.45% a year 2026–2031). Message for Luker: less mass volume, more value from origin and traceability.')
+
+UK_ESPECULACION = (
+    '<b>Para el Reino Unido:</b> el cacao también cotiza en ICE Londres, en libras. Un comprador británico ve el efecto de los '
+    'fondos y además el de la libra frente al dólar: por eso conviene mirar el costo en GBP, no solo en USD.',
+    '<b>For the UK:</b> cocoa also trades on ICE London, in sterling. A UK buyer feels both the funds effect and the '
+    "pound's move against the dollar: that is why cost should be watched in GBP, not only in USD.")
+
+UK_PROCESADORES = (
+    '<b>En el Reino Unido</b> el gigante juega en casa: Barry Callebaut vende Callebaut (la marca más usada por profesionales) '
+    'y Stewart & Arnold, hecha en el país. Luker no le gana en escala: le gana en origen, trazabilidad y precio por kilo en orígenes.',
+    '<b>In the UK</b> the giant plays at home: Barry Callebaut sells Callebaut (the most used brand among professionals) '
+    'and UK-made Stewart & Arnold. Luker cannot beat it on scale: it wins on origin, traceability and price per kilo for origins.')
+
 # ------------------------------------------------------------------ datos curiosos
 CURIOSOS = [
     ('🌱', ('Solo ~5–6% del cacao del mundo es fino de aroma, y en Colombia el 95% del cacao que se exporta lo es.',
@@ -236,5 +286,6 @@ FUENTES = [
     'Repositorio PUCP: consultoría a Luker Chocolate',
     'Molienda: ECA, CAA, NCA vía Nasdaq/Barchart, XTB, Vesper, StoneX y Trading Economics (2025–2026)',
     'Especulación: CFTC Commitments of Traders, informe desagregado (en vivo)',
+    'Macro: ONS (IPC Reino Unido, en vivo), BLS/FRED (IPC EE. UU.), Banco de Inglaterra, Banco de la República, DANE (2026)',
     'Clientes: great.gov.uk, ConfectioneryNews, Food & Drink Technology, Confectionery Production, Retail Times (2022–2026)',
 ]
