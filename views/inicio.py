@@ -1,6 +1,7 @@
 """Panel inicial: tarjetas por area con acceso a cada modulo."""
 import streamlit as st
 
+from core import mercados as mk
 from core.datos import resumen_temperatura
 from core.i18n import tr
 from core.registry import AREAS, archivo
@@ -38,6 +39,28 @@ def mini_temperatura():
             f'{r["en_objetivo_7d"]} {tr("en", "within")} 18–20 °C</div>')
 
 
+def _num(v, dec):
+    s = f'{v:,.{dec}f}'
+    return s.replace(',', 'X').replace('.', ',').replace('X', '.') if tr('es', 'en') == 'es' else s
+
+
+def mini_estrategia():
+    try:
+        cc, fx = mk.futuro('CC=F'), mk.trm()
+    except Exception:
+        return ''
+    partes = []
+    if cc is not None and len(cc) > 1:
+        v, ant = cc.close.iloc[-1], cc.close.iloc[-2]
+        c = (v / ant - 1) * 100
+        clase = 'lk-ok' if c >= 0 else 'lk-high'
+        partes.append(f'{tr("Cacao ICE NY", "Cocoa ICE NY")}<br><b class="{clase}">{_num(v, 0)} USD/t</b> '
+                      f'&nbsp;{"▲" if c >= 0 else "▼"} {"+" if c >= 0 else ""}{_num(c, 2)}%')
+    if fx is not None and not fx.empty:
+        partes.append(f'TRM: {_num(fx.TRM.iloc[-1], 2)} COP/USD')
+    return f'<div class="lk-mini">{"<br>".join(partes)}</div>' if partes else ''
+
+
 with st.container(key='home_areas'):
     columnas = st.columns(len(AREAS), gap='medium')
     for col, area in zip(columnas, AREAS):
@@ -56,3 +79,5 @@ with st.container(key='home_areas'):
                 st.page_link(archivo(area, modulo), label=etiqueta, icon=modulo.icono, help=tr(modulo.descripcion))
             if area.id == 'calidad':
                 st.markdown(mini_temperatura(), unsafe_allow_html=True)
+            if area.id == 'estrategia':
+                st.markdown(mini_estrategia(), unsafe_allow_html=True)
