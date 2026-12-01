@@ -165,6 +165,30 @@ def noticias(clave: str, maximo: int = 8):
         return None
 
 
+# ----------------------------------------------------------------------------- especulacion (CFTC)
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def especulacion_cacao(semanas: int = 156):
+    """Posiciones semanales en futuros de cacao ICE US (CFTC, informe desagregado).
+    mm = fondos de inversion (Managed Money, especuladores); com = productores/procesadores (coberturas).
+    DataFrame [date, oi, mm_long, mm_short, mm_net, com_net, mm_pct_oi] o None."""
+    try:
+        j = _get('https://publicreporting.cftc.gov/resource/72hh-3qpy.json',
+                 params={'cftc_contract_market_code': '073732', '$order': 'report_date_as_yyyy_mm_dd DESC',
+                         '$limit': semanas}).json()
+        d = pd.DataFrame(j)
+        num = lambda c: pd.to_numeric(d[c], errors='coerce')
+        out = pd.DataFrame({'date': pd.to_datetime(d.report_date_as_yyyy_mm_dd).astype('datetime64[ns]'),
+                            'oi': num('open_interest_all'),
+                            'mm_long': num('m_money_positions_long_all'), 'mm_short': num('m_money_positions_short_all'),
+                            'com_long': num('prod_merc_positions_long'), 'com_short': num('prod_merc_positions_short')})
+        out['mm_net'] = out.mm_long - out.mm_short
+        out['com_net'] = out.com_long - out.com_short
+        out['mm_pct_oi'] = out.mm_net / out.oi * 100
+        return out.dropna(subset=['mm_net']).sort_values('date').reset_index(drop=True)
+    except Exception:
+        return None
+
+
 # ----------------------------------------------------------------------------- clima Londres
 @st.cache_data(ttl=1800, show_spinner=False)
 def clima_londres():

@@ -138,6 +138,75 @@ PRECIOS_PROCESO = [
     ('Cobertura profesional Reino Unido', 'UK professional couverture', '£10–23', 'GBP/kg', 'dic 2026', 'Keylink'),
 ]
 
+# ------------------------------------------------------------------ consumo: molienda trimestral 2026
+# Variacion % anual de la molienda (indicador de consumo) por region. None = dato no publicado en la fuente usada.
+MOLIENDA_YOY = {
+    'trimestres': ['T1 2026', 'T2 2026', 'T3 2026'],
+    'Europa':        (-7.8, -4.6, 3.2),
+    'Asia':          (5.2, 25.1, 29.2),
+    'Norteamérica':  (None, 7.7, -2.5),
+}
+MOLIENDA_EN = {'Europa': 'Europe', 'Asia': 'Asia', 'Norteamérica': 'North America'}
+# toneladas reportadas (ECA y CAA)
+MOLIENDA_T = [
+    ('Europa', 'Europe', 'T3 2025', 337353), ('Europa', 'Europe', 'T1 2026', 325895),
+    ('Europa', 'Europe', 'T2 2026', 316366), ('Europa', 'Europe', 'T3 2026', 348215),
+    ('Asia', 'Asia', 'T3 2025', 183413), ('Asia', 'Asia', 'T1 2026', 223503),
+    ('Asia', 'Asia', 'T2 2026', 224646), ('Asia', 'Asia', 'T3 2026', 233767),
+]
+LECTURA_MOLIENDA = (
+    'El consumo se mudó a Asia: tres trimestres seguidos al alza y +29% en el T3 de 2026. Europa (el mercado de Luker) '
+    'tocó mínimos de una década en el primer semestre y apenas volvió a crecer en el T3 (+3,2%). En el T3 la molienda '
+    'mundial subió ~14% a ~903.000 t, y los fabricantes ya reportan más volumen, no solo precios más altos.',
+    'Consumption has moved to Asia: three straight quarters of growth and +29% in Q3 2026. Europe (Luker\'s market) hit '
+    'decade lows in the first half and only returned to growth in Q3 (+3.2%). Global Q3 grindings rose ~14% to ~903,000 t, '
+    'and chocolate makers now report volume growth, not just higher prices.')
+
+# ------------------------------------------------------------------ quien domina el procesamiento
+PROCESADORES = [
+    ('Barry Callebaut', 'Suiza', 'Switzerland',
+     ('Mayor procesador de cacao del mundo; sus ventas volvieron a crecer en 2026 (+5,7% en el T3 fiscal) por primera vez en más de dos años.',
+      "World's largest cocoa processor; sales grew again in 2026 (+5.7% in fiscal Q3), the first rise in over two years.")),
+    ('Cargill', 'Estados Unidos', 'United States',
+     ('Segundo gran procesador; integra comercio de grano y molienda.',
+      'Second major processor; integrates bean trading and grinding.')),
+    ('ofi (Olam)', 'Singapur', 'Singapore',
+     ('Tercero desde que compró el negocio de cacao de ADM: la molienda mundial sigue siendo "una carrera de tres caballos".',
+      'Third since buying ADM\'s cocoa business: global grinding remains "a three-horse race".')),
+]
+
+# ------------------------------------------------------------------ clientes
+# (nombre, pais, segmento ES, segmento EN, detalle ES, detalle EN)
+CLIENTES_ACTUALES = [
+    ('Aldi UK', 'UK', 'Marca blanca supermercado', 'Supermarket own label',
+     'Contrato que motivó la creación de Casa Luker UK (2020).', 'Contract that led to Casa Luker UK being set up (2020).'),
+    ('Fudge Kitchen', 'UK', 'Confitería artesanal', 'Artisan confectionery',
+     'Usa Luker en todo su chocolate (fudges, caramelos, brittles) desde 2022.', 'Uses Luker for all its chocolate (fudges, caramels, brittles) since 2022.'),
+    ('Cox&Co. Cacao', 'UK', 'Marca premium de origen', 'Premium single-origin brand',
+     'Trabaja con Luker en Colombia; en 2026 logró listado permanente en Waitrose.', 'Works with Luker in Colombia; won a permanent Waitrose listing in 2026.'),
+    ('Made Uncommon / Love Cocoa', 'UK', 'Chocolate artesanal sostenible', 'Sustainable artisan chocolate',
+     'La mayoría de sus cadenas de suministro están en Colombia con Luker.', 'Most of its supply chains are in Colombia with Luker.'),
+    ('GoodSam · Petit Pot · Desserts By Us', 'US', 'Marcas de alimentos', 'Food brands',
+     'Fabricantes norteamericanos que usan ingredientes de Luker.', 'North American manufacturers using Luker ingredients.'),
+]
+CLIENTES_POTENCIALES = [
+    (('Marcas blancas premium (Waitrose, M&S, Co-op)', 'Premium own label (Waitrose, M&S, Co-op)'),
+     ('Waitrose amplía sus chocolates propios con cacao 100% trazable; Luker ya abastece marca blanca en Aldi.',
+      'Waitrose is expanding own-label chocolate with 100% traceable cocoa; Luker already supplies Aldi own label.')),
+    (('Fabricantes de marca blanca (p. ej. Hames Chocolates)', 'Private-label makers (e.g. Hames Chocolates)'),
+     ('Para ellos la trazabilidad ya es requisito básico; Luker la ofrece desde el origen.',
+      'For them traceability is now a baseline requirement; Luker provides it from origin.')),
+    (('Cadenas de café de especialidad', 'Specialty coffee chains'),
+     ('El chocolate caliente premium y trazable gana espacio en cafés (Grind, Climpson & Sons, Change Please). Luker es líder histórico en chocolate de mesa.',
+      'Premium, traceable hot chocolate is gaining ground in cafés (Grind, Climpson & Sons, Change Please). Luker is a historic leader in drinking chocolate.')),
+    (('Marcas premium en crecimiento', 'Fast-growing premium brands'),
+     ('Marcas como Islands o Fatso consiguen listados en Tesco y Waitrose: necesitan proveedor confiable al escalar.',
+      'Brands like Islands or Fatso are winning Tesco and Waitrose listings: they need a reliable supplier as they scale.')),
+    (('Asia-Pacífico (B2B)', 'Asia-Pacific (B2B)'),
+     ('Donde más crece la molienda; Lyra (Eslovaquia) abre la puerta logística.',
+      'Where grindings grow fastest; Lyra (Slovakia) opens the logistics door.')),
+]
+
 # ------------------------------------------------------------------ datos curiosos
 CURIOSOS = [
     ('🌱', ('Solo ~5–6% del cacao del mundo es fino de aroma, y en Colombia el 95% del cacao que se exporta lo es.',
@@ -165,4 +234,7 @@ FUENTES = [
     'CBI (mercados de cacao y especialidad) · Mordor Intelligence (Reino Unido 2025–2031) · Mintel · IBISWorld',
     'The Grocer / Expana (feb 2026) · IMARC (T2 2026) · Vesper · Chemtradeasia · FoodNavigator (2026)',
     'Repositorio PUCP: consultoría a Luker Chocolate',
+    'Molienda: ECA, CAA, NCA vía Nasdaq/Barchart, XTB, Vesper, StoneX y Trading Economics (2025–2026)',
+    'Especulación: CFTC Commitments of Traders, informe desagregado (en vivo)',
+    'Clientes: great.gov.uk, ConfectioneryNews, Food & Drink Technology, Confectionery Production, Retail Times (2022–2026)',
 ]
