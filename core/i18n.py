@@ -21,12 +21,23 @@ def tr(es, en=None):
     return en if idioma() == 'en' else es
 
 
+def _al_cambiar():
+    """Si el usuario vuelve a hacer clic en el idioma activo (lo deselecciona), se mantiene el actual."""
+    elegido = st.session_state.get('lang_boton')
+    if elegido:
+        st.session_state.lang = elegido
+    else:
+        st.session_state.lang_boton = st.session_state.lang
+
+
 def selector():
-    """Selector Español / English. Recuerda la eleccion en la sesion y en el link (?lang=en)."""
+    """Botones Español | English arriba a la derecha. Recuerda la eleccion en la sesion y en el link (?lang=en)."""
     if 'lang' not in st.session_state:
         desde_link = st.query_params.get('lang')
         st.session_state.lang = desde_link if desde_link in IDIOMAS else IDIOMA_POR_DEFECTO
+    if st.session_state.get('lang_boton') is None:
+        st.session_state.lang_boton = st.session_state.lang
     with st.container(key='lang_selector'):
-        st.radio('Idioma / Language', list(IDIOMAS), format_func=IDIOMAS.get,
-                 key='lang', horizontal=True, label_visibility='collapsed')
+        st.segmented_control('Idioma / Language', list(IDIOMAS), format_func=IDIOMAS.get,
+                             key='lang_boton', on_change=_al_cambiar, label_visibility='collapsed')
     st.query_params['lang'] = st.session_state.lang

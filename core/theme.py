@@ -225,16 +225,21 @@ h3{font-size:1.05rem!important}
 .lk-crumb{font-size:.76rem;font-weight:700;letter-spacing:.14em;color:#a7f1e8!important}
 .lk-crumb em{font-style:normal;color:#fff!important}
 
-/* selector de idioma */
-.st-key-lang_selector{display:flex;justify-content:flex-end;margin:8px 0 -6px}
-.st-key-lang_selector [data-testid="stRadio"]{width:auto!important}
-.st-key-lang_selector [role="radiogroup"]{gap:0!important;border:1px solid #3d607a;border-radius:999px;padding:3px;
- background:#12283e;flex-wrap:nowrap!important;overflow:visible!important;padding-bottom:3px!important}
-.st-key-lang_selector [role="radiogroup"] label{margin:0!important;padding:5px 14px!important;border-radius:999px;cursor:pointer}
-.st-key-lang_selector [role="radiogroup"] label > div:first-of-type{display:none!important}
-.st-key-lang_selector [role="radiogroup"] label p{font-size:.8rem!important;font-weight:700}
-.st-key-lang_selector [role="radiogroup"] label:has(input:checked){background:#59dfd0}
-.st-key-lang_selector [role="radiogroup"] label:has(input:checked) p{color:#091525!important}
+/* selector de idioma: botones Español | English a la derecha */
+.st-key-lang_selector{display:flex!important;justify-content:flex-end!important;margin:10px 0 0!important}
+.st-key-lang_selector [data-testid="stButtonGroup"]{width:auto!important}
+.st-key-lang_selector button{min-height:34px!important;padding:4px 16px!important;font-weight:700!important;
+ background:#12283e!important;border:1px solid #3d607a!important}
+.st-key-lang_selector button[aria-checked="true"],
+.st-key-lang_selector button[kind*="Active"]{background:#59dfd0!important;border-color:#59dfd0!important}
+.st-key-lang_selector button[aria-checked="true"] *,
+.st-key-lang_selector button[kind*="Active"] *{color:#091525!important}
+
+/* tarjetas del inicio: mismo alto y aire interno */
+.st-key-home_areas [data-testid="stColumn"] > div,
+.st-key-home_areas [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]{height:100%!important}
+[class*="st-key-area_"]{height:100%!important;padding:6px 4px!important}
+.lk-area-title{white-space:nowrap}
 
 /* pagina "proximamente" */
 .lk-soon{border:1px dashed #4b6c84;border-radius:20px;padding:34px;margin-top:20px;
