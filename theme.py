@@ -225,16 +225,26 @@ h3{font-size:1.05rem!important}
 .lk-crumb{font-size:.76rem;font-weight:700;letter-spacing:.14em;color:#a7f1e8!important}
 .lk-crumb em{font-style:normal;color:#fff!important}
 
-/* selector de idioma */
-.st-key-lang_selector{display:flex;justify-content:flex-end;margin:8px 0 -6px}
-.st-key-lang_selector [data-testid="stRadio"]{width:auto!important}
-.st-key-lang_selector [role="radiogroup"]{gap:0!important;border:1px solid #3d607a;border-radius:999px;padding:3px;
- background:#12283e;flex-wrap:nowrap!important;overflow:visible!important;padding-bottom:3px!important}
-.st-key-lang_selector [role="radiogroup"] label{margin:0!important;padding:5px 14px!important;border-radius:999px;cursor:pointer}
-.st-key-lang_selector [role="radiogroup"] label > div:first-of-type{display:none!important}
-.st-key-lang_selector [role="radiogroup"] label p{font-size:.8rem!important;font-weight:700}
-.st-key-lang_selector [role="radiogroup"] label:has(input:checked){background:#59dfd0}
-.st-key-lang_selector [role="radiogroup"] label:has(input:checked) p{color:#091525!important}
+/* selector de idioma: botones Español | English a la derecha */
+.stVerticalBlock.st-key-lang_selector{align-items:flex-end!important;margin-top:4px!important}
+.st-key-lang_selector [data-testid="stButtonGroup"]{width:auto!important}
+.st-key-lang_selector button{min-height:34px!important;padding:4px 16px!important;font-weight:700!important;
+ background:#12283e!important;border:1px solid #3d607a!important}
+.st-key-lang_selector button[aria-checked="true"],
+.st-key-lang_selector button[kind*="Active"]{background:#59dfd0!important;border-color:#59dfd0!important}
+.st-key-lang_selector button[aria-checked="true"] *,
+.st-key-lang_selector button[kind*="Active"] *{color:#091525!important}
+
+/* tarjetas del inicio: aire interno y altura pareja (sin cortar contenido) */
+.st-key-home_areas [data-testid="stColumn"] > div,
+.st-key-home_areas [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-home_areas [data-testid="stLayoutWrapper"]{height:auto!important}
+.st-key-home_areas div[class*="st-key-area_"]{padding:22px 22px 20px!important;min-height:340px!important;
+ height:auto!important;overflow:visible!important;box-sizing:border-box}
+.st-key-home_areas div[class*="st-key-area_"] [data-testid="stVerticalBlock"]{gap:.55rem!important}
+.lk-area-title{white-space:nowrap}
+.lk-mini{margin-top:8px;padding:12px 2px 2px}
+@media(max-width:760px){.st-key-home_areas div[class*="st-key-area_"]{min-height:0!important}}
 
 /* pagina "proximamente" */
 .lk-soon{border:1px dashed #4b6c84;border-radius:20px;padding:34px;margin-top:20px;
