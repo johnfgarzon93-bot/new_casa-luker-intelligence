@@ -49,9 +49,9 @@ AREAS = (
          ('Visión consolidada para la toma de decisiones.',
           'Consolidated view for decision-making.'),
          '#f1b94e',
-         (Modulo('informes', ('Informes alto nivel', 'Executive reports'), ':material/insights:',
-                 ('Resumen ejecutivo de todas las áreas', 'Executive summary across all areas'),
-                 activo=False),)),
+         (Modulo('informes', ('Inteligencia estratégica', 'Strategic intelligence'), ':material/insights:',
+                 ('Cacao, divisas, noticias, competidores y elasticidad, actualizado a diario',
+                  'Cocoa, FX, news, competitors and elasticity, updated daily')),)),
 )
 
 PAGINA_INICIO = 'views/inicio.py'
