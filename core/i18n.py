@@ -11,7 +11,11 @@ IDIOMA_POR_DEFECTO = 'es'
 
 
 def idioma() -> str:
-    return st.session_state.get('lang', IDIOMA_POR_DEFECTO)
+    # La primera vez toma el idioma del link (?lang=en); asi el encabezado ya sale en el idioma correcto.
+    if 'lang' not in st.session_state:
+        desde_link = st.query_params.get('lang')
+        st.session_state.lang = desde_link if desde_link in IDIOMAS else IDIOMA_POR_DEFECTO
+    return st.session_state.lang
 
 
 def tr(es, en=None):
@@ -32,9 +36,7 @@ def _al_cambiar():
 
 def selector():
     """Botones Español | English arriba a la derecha. Recuerda la eleccion en la sesion y en el link (?lang=en)."""
-    if 'lang' not in st.session_state:
-        desde_link = st.query_params.get('lang')
-        st.session_state.lang = desde_link if desde_link in IDIOMAS else IDIOMA_POR_DEFECTO
+    idioma()
     if st.session_state.get('lang_boton') is None:
         st.session_state.lang_boton = st.session_state.lang
     with st.container(key='lang_selector'):
