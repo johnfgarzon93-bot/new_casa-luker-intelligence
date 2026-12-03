@@ -15,6 +15,14 @@ Estructura esperada (en Drive o en data/inspecciones/ del repositorio):
     Cajas/       2026-S49/  fotos, videos, PDF, informes...
     BPA Bodega/  2026-S49/  F052_2026-12-02.xlsx
 El nombre de la carpeta semanal puede ser "2026-S49", "Semana 49 2026" o una fecha ("2026-12-02").
+
+Carga desde el portal (opcion recomendada): el boton "Cargar inspeccion" guarda los archivos en el repositorio de
+GitHub (data/inspecciones/<cajas|bpa>/<lunes AAAA-MM-DD>/). Necesita en Secrets:
+
+    [github]
+    token  = "github_pat_..."     # token con permiso Contents: Read and write sobre este repositorio
+    repo   = "usuario/new_casa-luker-intelligence"
+    branch = "main"
 """
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -44,6 +52,7 @@ class Archivo:
     modificado: datetime | None = None
     link: str = ''
     mime: str = ''
+    sha: str = ''
 
 
 @dataclass
@@ -134,13 +143,80 @@ def _listar_drive(carpeta_id: str) -> list:
             return archivos
 
 
+# ------------------------------------------------------------------ GitHub (carga desde el portal)
+GH_API = 'https://api.github.com'
+
+
+def github_cfg() -> dict:
+    g = _secretos('github')
+    return {'token': g.get('token', ''), 'repo': g.get('repo', ''), 'branch': g.get('branch', 'main')}
+
+
+def github_configurado() -> bool:
+    g = github_cfg()
+    return bool(g['token'] and g['repo'])
+
+
+def _gh(metodo: str, ruta: str, raw=False, **kw):
+    g = github_cfg()
+    h = {'Authorization': f"Bearer {g['token']}", 'X-GitHub-Api-Version': '2022-11-28',
+         'Accept': 'application/vnd.github.raw' if raw else 'application/vnd.github+json'}
+    r = requests.request(metodo, f"{GH_API}/repos/{g['repo']}/contents/{ruta}", headers=h, timeout=60, **kw)
+    return r
+
+
+def _ruta_gh(clave: str) -> str:
+    return f"data/inspecciones/{'cajas' if clave == 'cajas' else 'bpa'}"
+
+
+def _listar_github(ruta: str) -> list:
+    r = _gh('GET', ruta, params={'ref': github_cfg()['branch']})
+    if r.status_code == 404:
+        return []
+    r.raise_for_status()
+    salida = []
+    for f in sorted(r.json(), key=lambda x: x['name']):
+        if f['name'].startswith(('.', '~$')) or f['name'].lower() in ('readme.md', 'leeme.txt'):
+            continue
+        es_dir = f['type'] == 'dir'
+        salida.append(Archivo(nombre=f['name'], tipo='carpeta' if es_dir else _tipo(f['name']), origen='github', ref=f['path'],
+                              tamano=int(f.get('size') or 0), sha=f.get('sha', ''), link=f.get('html_url', '')))
+    return salida
+
+
+def subir(clave: str, lunes_semana: date, nombre: str, datos: bytes, mensaje: str = '') -> None:
+    """Guarda (o reemplaza) un archivo en data/inspecciones/<clave>/<AAAA-MM-DD>/ del repositorio."""
+    import base64
+    nombre = re.sub(r'[^\w.\- ()áéíóúñÁÉÍÓÚÑ]', '_', nombre).strip()
+    ruta = f"{_ruta_gh(clave)}/{lunes_semana.isoformat()}/{nombre}"
+    previo = _gh('GET', ruta, params={'ref': github_cfg()['branch']})
+    cuerpo = {'message': mensaje or f'Inspeccion {clave} semana {lunes_semana}: {nombre}',
+              'content': base64.b64encode(datos).decode(), 'branch': github_cfg()['branch']}
+    if previo.status_code == 200:
+        cuerpo['sha'] = previo.json().get('sha')
+    r = _gh('PUT', ruta, json=cuerpo)
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f'GitHub respondió {r.status_code}: {r.text[:200]}')
+
+
+def borrar(ruta: str, sha: str, mensaje: str = '') -> None:
+    r = _gh('DELETE', ruta, json={'message': mensaje or f'Elimina {ruta}', 'sha': sha, 'branch': github_cfg()['branch']})
+    if r.status_code not in (200, 204):
+        raise RuntimeError(f'GitHub respondió {r.status_code}: {r.text[:200]}')
+
+
+def limpiar_cache():
+    semanas.clear()
+    contenido.clear()
+
+
 # ------------------------------------------------------------------ repositorio (respaldo)
 def _listar_repo(ruta: Path) -> list:
     if not ruta.is_dir():
         return []
     salida = []
     for p in sorted(ruta.iterdir()):
-        if p.name.startswith(('.', '~$')) or p.name.lower() == 'readme.md':
+        if p.name.startswith(('.', '~$')) or p.name.lower() in ('readme.md', 'leeme.txt'):
             continue
         salida.append(Archivo(nombre=p.name, tipo='carpeta' if p.is_dir() else _tipo(p.name), origen='repo', ref=str(p),
                               tamano=0 if p.is_dir() else p.stat().st_size,
@@ -168,6 +244,17 @@ def semanas(clave: str) -> tuple:
             return _ordenar(carpetas), 'drive', ''
         except Exception as e:
             error = f'{type(e).__name__}: {e}'
+    if github_configurado():
+        try:
+            carpetas = []
+            for c in _listar_github(_ruta_gh(clave)):
+                if c.tipo == 'carpeta':
+                    carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre), 'github', c.link, _listar_github(c.ref)))
+                else:
+                    carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre), 'github', '', [c]))
+            return _ordenar(carpetas), 'github', error
+        except Exception as e:
+            error = (error + ' | ' if error else '') + f'GitHub {type(e).__name__}: {e}'
     base = CARPETA_REPO / ('cajas' if clave == 'cajas' else 'bpa')
     carpetas = []
     for c in _listar_repo(base):
@@ -188,6 +275,10 @@ def contenido(origen: str, ref: str, mime: str = '', modificado: str = '') -> by
     """Bytes de un archivo (Drive o repo). 'modificado' solo sirve para renovar la cache si el archivo cambia."""
     if origen == 'repo':
         return Path(ref).read_bytes()
+    if origen == 'github':
+        r = _gh('GET', ref, raw=True, params={'ref': github_cfg()['branch']})
+        r.raise_for_status()
+        return r.content
     if mime == MIME_SHEET:
         return _api(f'files/{ref}/export', mimeType=XLSX).content
     return _api(f'files/{ref}', alt='media', supportsAllDrives='true').content

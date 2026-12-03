@@ -10,7 +10,7 @@ Lector y analisis del formato LUK-AC-FOR-052 (autoinspeccion bodega de cacao - B
 import io
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import openpyxl
 import pandas as pd
@@ -71,6 +71,33 @@ def _fecha(v):
         return pd.to_datetime(v, dayfirst=True).date()
     except Exception:
         return None
+
+
+MESES_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+MESES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+
+def lunes(d):
+    """Lunes de la semana laboral de una fecha (None si no hay fecha)."""
+    if d is None:
+        return None
+    if isinstance(d, datetime):
+        d = d.date()
+    return d - timedelta(days=d.weekday())
+
+
+def etiqueta_semana(lun, idioma='es', corta=False):
+    """'Semana del 23 al 27 nov 2026' / 'del 30 nov al 4 dic 2026' (lunes a viernes). corta -> '23–27 nov'."""
+    vie = lun + timedelta(days=4)
+    m = MESES_ES if idioma == 'es' else MESES_EN
+    if corta:
+        return f'{lun.day}–{vie.day} {m[vie.month - 1]}' if lun.month == vie.month else f'{lun.day} {m[lun.month - 1]}–{vie.day} {m[vie.month - 1]}'
+    rango = (f'{lun.day} al {vie.day} {m[vie.month - 1]}' if lun.month == vie.month
+             else f'{lun.day} {m[lun.month - 1]} al {vie.day} {m[vie.month - 1]}')
+    if idioma == 'es':
+        return f'Semana del {rango} {vie.year}'
+    rango = rango.replace(' al ', '–' if lun.month == vie.month else ' – ')
+    return f'Week {rango} {vie.year}'
 
 
 def semana_desde_texto(texto: str):
@@ -147,7 +174,7 @@ def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
     cols.setdefault('programa', 1)
     cols.setdefault('criterio', 2)
 
-    meta = {'evaluador': None, 'areas': None, 'fecha': None}
+    meta = {'evaluador': None, 'areas': None, 'fecha': None, 'semana_excel': None}
     for fila in ws.iter_rows(min_row=1, max_row=fila_enc):
         for c in fila:
             n = _norm(c.value)
@@ -158,7 +185,11 @@ def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
                 meta['areas'] = valor
             elif n.startswith('fecha de evaluacion'):
                 meta['fecha'] = _fecha(valor)
-    meta['fecha'] = meta['fecha'] or semana_desde_texto(nombre) or fecha_respaldo or date.today()
+            elif n.startswith('semana del') or n.startswith('semana:') or n == 'semana':
+                meta['semana_excel'] = _fecha(valor)
+    meta['fecha_excel'] = meta['fecha']
+    meta['fecha'] = meta['fecha'] or meta['semana_excel'] or semana_desde_texto(nombre) or fecha_respaldo or date.today()
+    meta['semana'] = lunes(meta['semana_excel'] or meta['fecha'])
 
     filas, programa = [], None
     for r in range(fila_enc + 1, ws.max_row + 1):
@@ -242,11 +273,11 @@ def historial(inspecciones: list) -> tuple:
     Devuelve (tendencia por semana, items de la ultima inspeccion con recurrencia, criterios cerrados desde la anterior)."""
     if not inspecciones:
         return pd.DataFrame(), pd.DataFrame(), []
-    insp = sorted(inspecciones, key=lambda x: x['fecha'])
+    insp = sorted(inspecciones, key=lambda x: x.get('semana') or x['fecha'])
     tendencia = []
     for i in insp:
         r = resumen(i['items'])
-        tendencia.append({'fecha': i['fecha'], 'semana': f"{i['fecha'].isocalendar()[0]}-S{i['fecha'].isocalendar()[1]:02d}",
+        tendencia.append({'fecha': i['fecha'], 'semana': i.get('semana') or lunes(i['fecha']),
                           'cumplimiento': r['cumplimiento_promedio'], 'conformidad': r['conformidad_simple'],
                           'nc': r['mayor'] + r['menor'] + r['critico'], 'mayor': r['mayor'], 'menor': r['menor'],
                           'critico': r['critico']})
