@@ -1,5 +1,7 @@
 """Calidad / Inspecciones: 📦 Inspección cajas (biblioteca semanal) y 🏭 Inspección BPA bodega (informe automatico F-052)."""
+import html
 import io
+import re
 from datetime import date
 
 import pandas as pd
@@ -170,11 +172,96 @@ def vista_cajas():
 
 
 # ============================================================================ 🏭 INSPECCIÓN BPA BODEGA
+C_VERDE, C_NARANJA, C_AMARILLO, C_ROJO, C_AZUL, C_GRIS = '#2fbf71', '#f39237', '#f2cc4b', '#ef4f5a', '#5aa2f0', '#9aa6b2'
+C_CLS = {'Critico': C_ROJO, 'Mayor': C_NARANJA, 'Menor': C_AMARILLO}
+CLS_EN = {'Critico': 'Critical', 'Mayor': 'Major', 'Menor': 'Minor'}
+EST_EN = {'Vencido': 'Overdue', 'Abierto': 'Open', 'Cerrado': 'Closed'}
+C_EST = {'Vencido': C_ROJO, 'Abierto': C_AZUL, 'Cerrado': C_VERDE}
+DESC_FRENTE = {
+    'puerta': ('Infraestructura, mantenimiento y prevención de plagas.', 'Infrastructure, maintenance and pest prevention.'),
+    'agua': ('Reparación definitiva y protección del producto.', 'Permanent repair and product protection.'),
+    'segregacion': ('Separación de producto de terceros y trazabilidad.', 'Separation of third-party product and traceability.'),
+    'almacen': ('Ubicaciones autorizadas, estibas y pasillos.', 'Authorised locations, pallets and aisles.'),
+    'limpieza': ('Pisos, cartones, bolsas y limpieza general.', 'Floors, cardboard, bags and general cleaning.'),
+    'mantenimiento': ('Órdenes de trabajo y mantenimiento correctivo.', 'Work orders and corrective maintenance.'),
+    'otros': ('Hallazgos sin frente asignado.', 'Findings without an assigned front.'),
+}
+
+st.markdown('''<style>
+.bp-card{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);border-radius:16px;padding:18px 20px;margin:6px 0 14px}
+.bp-eyebrow{font-size:.74rem;letter-spacing:.06em;color:#9fb0c0!important;text-transform:uppercase}
+.bp-h1{font-size:1.45rem;font-weight:800;color:#fff!important;margin:2px 0 2px}
+.bp-sub{font-size:.85rem;color:#9fb0c0!important}
+.bp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.bp-tile{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:12px 14px}
+.bp-tile .l{font-size:.82rem;color:#b9c6d2!important}.bp-tile .v{font-size:1.75rem;font-weight:800;line-height:1.25}
+.bp-tile .s{font-size:.75rem;color:#9fb0c0!important}
+.bp-sec{font-size:1.15rem;font-weight:800;color:#fff!important;margin:26px 0 4px}
+.bp-txt{font-size:.92rem;color:#d4dde6!important;line-height:1.6}.bp-txt b{color:#fff!important}
+.bp-leg{display:flex;justify-content:space-between;align-items:center;padding:7px 0;font-size:.92rem;color:#e6edf3!important}
+.bp-leg b{color:#fff!important}.bp-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:9px}
+.bp-prog{padding:9px 0}.bp-prog .t{display:flex;justify-content:space-between;font-weight:700;color:#fff!important;font-size:.93rem}
+.bp-track{background:rgba(255,255,255,.08);border-radius:999px;height:9px;margin:7px 0 5px;overflow:hidden}
+.bp-fill{height:9px;border-radius:999px}.bp-prog .m{font-size:.8rem;color:#9fb0c0!important}
+details.bp-nc{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);border-radius:12px;margin:0 0 10px;padding:0}
+details.bp-nc summary{list-style:none;cursor:pointer;padding:12px 16px 12px 14px;display:flex;gap:12px;align-items:stretch}
+details.bp-nc summary::-webkit-details-marker{display:none}
+.bp-bar{width:4px;border-radius:4px;flex:none}.bp-nc .k{font-size:.78rem;color:#9fb0c0!important}
+.bp-nc .tt{font-size:1rem;font-weight:700;color:#fff!important;margin:2px 0}.bp-nc .mm{font-size:.8rem;color:#9fb0c0!important}
+.bp-chev{margin-left:auto;color:#9fb0c0!important;transition:transform .2s}details[open].bp-nc .bp-chev{transform:rotate(180deg)}
+.bp-body{padding:2px 18px 14px 30px;font-size:.86rem;color:#d4dde6!important;line-height:1.65}.bp-body b{color:#fff!important}
+.bp-pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:.7rem;font-weight:800;margin-left:6px}
+.bp-row{display:flex;align-items:center;gap:12px;margin:9px 0}.bp-row .d{width:62px;font-weight:700;color:#fff!important;font-size:.88rem}
+.bp-row .bars{flex:1;display:flex;gap:6px}.bp-seg{height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;
+ font-size:.75rem;font-weight:800;color:#1a1a1a!important}.bp-row .n{width:24px;text-align:right;color:#fff!important;font-weight:700}
+.bp-fr{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.07)}.bp-fr:last-child{border-bottom:none}
+.bp-num{flex:none;width:36px;height:36px;border-radius:9px;background:rgba(255,255,255,.06);display:flex;align-items:center;
+ justify-content:center;font-weight:800;font-size:1.05rem}
+.bp-fr .t{font-weight:700;color:#fff!important}.bp-fr .s{font-size:.84rem;color:#b9c6d2!important}.bp-fr .c{font-size:.75rem;margin-top:2px}
+@media(max-width:760px){.bp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>''', unsafe_allow_html=True)
+
+
+def esc(t):
+    return html.escape(str(t or ''))
+
+
+def fecha_corta(d):
+    if not d:
+        return '—'
+    meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+    return f'{d.day} {meses[d.month - 1]}.' if idioma() == 'es' else d.strftime('%d %b')
+
+
+def titulo_corto(obs, criterio):
+    """Titulo breve de un hallazgo: primera frase de la observacion (o del criterio)."""
+    t = (obs or criterio or '').strip()
+    t = re.split(r'(?<=[a-záéíóúñ0-9\)])[.;:](\s|$)', t, maxsplit=1)[0].strip()
+    if len(t) > 95:
+        t = t[:95].rsplit(' ', 1)[0] + '…'
+    return t[:1].upper() + t[1:]
+
+
+def color_prog(v):
+    if v is None or pd.isna(v):
+        return C_GRIS
+    return C_VERDE if v >= 99.5 else (C_AMARILLO if v >= 90 else (C_NARANJA if v >= 70 else C_ROJO))
+
+
+def tile(etiqueta, valor, color, sub=''):
+    return (f'<div class="bp-tile"><div class="l">{etiqueta}</div><div class="v" style="color:{color}!important">{valor}</div>'
+            + (f'<div class="s">{sub}</div>' if sub else '') + '</div>')
+
+
+def seccion(n, es, en):
+    st.markdown(f'<div class="bp-sec">{n}. {tr(es, en)}</div>', unsafe_allow_html=True)
+
+
 @st.cache_data(ttl=3600, show_spinner=False, max_entries=60)
 def leer(origen, ref, mime, modificado, nombre, carpeta, fecha_carpeta):
     raw = fu.contenido(origen, ref, mime, modificado)
     m = bpa.leer_f052(raw, nombre + ' ' + carpeta, fecha_carpeta)
-    m.update(raw=raw, carpeta=carpeta, origen=origen)
+    m.update(raw=raw, carpeta=carpeta, origen=origen, archivo=nombre)
     return m
 
 
@@ -202,7 +289,7 @@ def vista_bpa():
         if sub is not None:
             try:
                 m = bpa.leer_f052(sub.getvalue(), sub.name)
-                m.update(raw=sub.getvalue(), carpeta=tr('Subido ahora', 'Uploaded now'), origen='subida')
+                m.update(raw=sub.getvalue(), carpeta=tr('Subido ahora', 'Uploaded now'), origen='subida', archivo=sub.name)
                 inspecciones.append(m)
             except Exception as e:
                 st.error(tr('No se pudo leer el archivo: ', 'Could not read the file: ') + str(e))
@@ -217,198 +304,265 @@ def vista_bpa():
 
     inspecciones.sort(key=lambda m: m['fecha'], reverse=True)
     etiquetas = [f"{m['carpeta']} · {fmt_fecha(m['fecha'])}" for m in inspecciones]
-    sel = st.selectbox(tr('Inspección', 'Inspection'), etiquetas, index=0, key='bpa_sel')
+    c_sel, c_dl = st.columns([3, 1], vertical_alignment='bottom')
+    sel = c_sel.selectbox(tr('Inspección', 'Inspection'), etiquetas, index=0, key='bpa_sel')
     m = inspecciones[etiquetas.index(sel)]
-    items = m['items']
-    anteriores = [x for x in inspecciones if x['fecha'] <= m['fecha'] and x['origen'] != 'subida' or x is m]
+    c_dl.download_button(tr('⬇ Descargar Excel', '⬇ Download Excel'), m['raw'], file_name=m.get('archivo') or 'F052.xlsx',
+                         mime=fu.XLSX, use_container_width=True, key='bpa_dl')
+    items = m['items'].copy()
+    items['programa'] = [re.sub(r',(?=\S)', ', ', re.sub(r'\(\s+', '(', re.sub(r'\s+\)', ')', str(x)))).strip() for x in items.programa]
+    anteriores = [x for x in inspecciones if (x['fecha'] <= m['fecha'] and x['origen'] != 'subida') or x is m]
     tendencia, ultimo, cerrados = bpa.historial(anteriores)
     rec = dict(zip(ultimo.fila, ultimo.semanas_con_nc)) if not ultimo.empty else {}
-
-    # ---------------- cabecera
-    h1, h2 = st.columns([3, 1], vertical_alignment='center')
-    h1.markdown(f'<div class="lk-note">CASA LUKER UK · DİNÇER LOGISTICS · LUK-AC-FOR-052<br>'
-                f'{tr("Evaluador", "Assessor")}: <b>{m.get("evaluador") or "—"}</b> · {tr("Fecha", "Date")}: <b>{fmt_fecha(m["fecha"])}</b> · '
-                f'{tr("Archivo", "File")}: {m["nombre"].strip()}</div>', unsafe_allow_html=True)
-    h2.download_button(tr('⬇ Descargar Excel', '⬇ Download Excel'), m['raw'], file_name=m['nombre'].split(' ')[0] or 'F052.xlsx',
-                       mime=fu.XLSX, use_container_width=True, key='bpa_dl')
     r = bpa.resumen(items)
-    with st.container(key='insp_kpis'):
-        k = st.columns(6, gap='small')
-        kpi(k[0], tr('Criterios', 'Criteria'), r['criterios'], f"{r['programas']} {tr('programas', 'programmes')}")
-        kpi(k[1], tr('Conformes', 'Compliant'), r['conforme'], fmt_pct(r['conformidad_simple']), VERDE)
-        kpi(k[2], tr('NC mayores', 'Major NC'), r['mayor'], '', ROJO)
-        kpi(k[3], tr('NC menores', 'Minor NC'), r['menor'], '', GOLD)
-        kpi(k[4], tr('NC críticas', 'Critical NC'), r['critico'], '', COLOR_RES['Critico'] if r['critico'] else '#ffffff')
-        kpi(k[5], tr('Cumplimiento ponderado', 'Weighted compliance'), fmt_pct(r['cumplimiento_promedio']),
-            tr('promedio de programas', 'programme average'), AQUA)
-    st.caption(tr(f'Conformidad simple sobre {r["criterios"] - r["no_aplica"]} criterios aplicables ({r["no_aplica"]} "No aplica"). '
-                  'El cumplimiento ponderado usa la regla del formato: −20% por crítica, −10% por mayor y −5% por menor en cada programa.',
-                  f'Simple conformity over {r["criterios"] - r["no_aplica"]} applicable criteria ({r["no_aplica"]} "Not applicable"). '
-                  'Weighted compliance uses the form\'s rule: −20% per critical, −10% per major and −5% per minor in each programme.'))
+    aplicables = r['criterios'] - r['no_aplica']
+    pct = lambda n: n / aplicables * 100 if aplicables else 0
 
     nc = items[items.es_nc].copy()
     nc['estado_calc'] = [bpa.estado_hallazgo(f, hoy) for _, f in nc.iterrows()]
     nc = nc.sort_values(['fecha_compromiso', 'fila'], na_position='last').reset_index(drop=True)
     nc['codigo'] = [f'NC-{i + 1:02d}' for i in range(len(nc))]
+    nc['titulo'] = [titulo_corto(o, c) for o, c in zip(nc.observacion, nc.criterio)]
 
-    t1, t2, t3, t4, t5 = st.tabs([tr('📊 Programas', '📊 Programmes'), tr(f'🚩 No conformidades ({len(nc)})', f'🚩 Non-conformities ({len(nc)})'),
-                                  tr('📅 Cronograma', '📅 Timeline'), tr('🧩 Frentes', '🧩 Fronts'), tr('📈 Evolución', '📈 Trend')])
+    # ---------------- portada: KPIs + dona
+    tiles = ''.join([
+        tile(tr('Criterios totales', 'Total criteria'), r['criterios'], C_AZUL),
+        tile(tr('Programas', 'Programmes'), r['programas'], C_AZUL),
+        tile(tr('Conformes', 'Compliant'), r['conforme'], C_VERDE),
+        tile(tr('NC mayores', 'Major NC'), r['mayor'], C_NARANJA),
+        tile(tr('NC menores', 'Minor NC'), r['menor'], C_AMARILLO),
+        tile(tr('NC críticas', 'Critical NC'), r['critico'], C_ROJO)])
+    st.markdown(f'''<div class="bp-card"><div class="bp-eyebrow">CASA LUKER UK · DİNÇER LOGISTICS · LUK-AC-FOR-052</div>
+<div class="bp-h1">{tr("Resumen de cumplimiento de calidad", "Quality Compliance Overview")}</div>
+<div class="bp-sub">{tr("Fecha de la inspección", "Inspection date")}: {fmt_fecha(m["fecha"])} · {tr("Evaluador", "Assessor")}: {esc(m.get("evaluador") or "—")}
+ · {esc(m.get("archivo") or "")}</div><div class="bp-grid">{tiles}</div></div>''', unsafe_allow_html=True)
+
+    with st.container(border=False):
+        d1, d2 = st.columns([1, 1.25], vertical_alignment='center', gap='large')
+        with d1:
+            valores = [r['conforme'], r['mayor'], r['menor'], r['critico']]
+            fig = go.Figure(go.Pie(values=valores, labels=[tr('Conformes', 'Compliant'), tr('Mayores', 'Major'), tr('Menores', 'Minor'), tr('Críticas', 'Critical')],
+                                   hole=.74, sort=False, direction='clockwise', rotation=0, textinfo='none',
+                                   marker=dict(colors=[C_VERDE, C_NARANJA, C_AMARILLO, C_ROJO], line=dict(width=0)),
+                                   hovertemplate='%{label}: %{value}<extra></extra>'))
+            fig.update_layout(height=250, showlegend=False, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor='rgba(0,0,0,0)',
+                              annotations=[dict(text=f'<b>{fmt_pct(r["conformidad_simple"])}</b>', x=.5, y=.56, showarrow=False,
+                                                font=dict(size=34, color='#e8edf2')),
+                                           dict(text=tr('Conformidad', 'Conformity'), x=.5, y=.38, showarrow=False,
+                                                font=dict(size=14, color='#b9c6d2'))])
+            st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False}, key='bpa_dona')
+        with d2:
+            filas = [(tr('Conformes', 'Compliant'), C_VERDE, r['conforme']), (tr('Mayores', 'Major'), C_NARANJA, r['mayor']),
+                     (tr('Menores', 'Minor'), C_AMARILLO, r['menor']), (tr('Críticas', 'Critical'), C_ROJO, r['critico'])]
+            leg = ''.join(f'<div class="bp-leg"><span><span class="bp-dot" style="background:{c}"></span>{n}</span>'
+                          f'<b>{v} · {fmt_pct(pct(v))}</b></div>' for n, c, v in filas)
+            leg += (f'<div class="bp-leg"><span><span class="bp-dot" style="background:{C_GRIS}"></span>{tr("No aplica", "Not applicable")}</span>'
+                    f'<b>{r["no_aplica"]} {tr("criterio" if r["no_aplica"] == 1 else "criterios", "criterion" if r["no_aplica"] == 1 else "criteria")}</b></div>')
+            leg += (f'<div class="bp-leg" style="border-top:1px solid rgba(255,255,255,.09);margin-top:6px;padding-top:11px">'
+                    f'<span><span class="bp-dot" style="background:{AQUA}"></span>{tr("Cumplimiento ponderado (formato)", "Weighted compliance (form)")}</span>'
+                    f'<b style="color:{AQUA}!important">{fmt_pct(r["cumplimiento_promedio"])}</b></div>')
+            st.markdown(leg, unsafe_allow_html=True)
+    st.caption(tr(f'Conformidad simple sobre {aplicables} criterios aplicables, sin incluir "No aplica". El cumplimiento ponderado '
+                  'sigue la regla del formato: −20% por crítica, −10% por mayor y −5% por menor en cada programa.',
+                  f'Simple conformity over {aplicables} applicable criteria, excluding "Not applicable". Weighted compliance '
+                  'follows the form\'s rule: −20% per critical, −10% per major and −5% per minor in each programme.'))
 
     # ---------------- 1. programas
-    with t1:
-        prog = bpa.cumplimiento_programas(items)
-        filtro = st.radio(tr('Ver', 'Show'), ['todos', 'hallazgos', 'conformes'], horizontal=True, key='bpa_filtro_prog',
-                          format_func=lambda k: {'todos': tr(f'Todos ({len(prog)})', f'All ({len(prog)})'),
-                                                 'hallazgos': tr(f'Con hallazgos ({(prog.nc > 0).sum()})', f'With findings ({(prog.nc > 0).sum()})'),
-                                                 'conformes': tr(f'Conformes ({(prog.nc == 0).sum()})', f'Compliant ({(prog.nc == 0).sum()})')}[k])
-        p = prog if filtro == 'todos' else (prog[prog.nc > 0] if filtro == 'hallazgos' else prog[prog.nc == 0])
-        p = p.sort_values('cumplimiento', ascending=False)
-        colores = [VERDE if v >= 95 else (GOLD if v >= 85 else ROJO) for v in p.cumplimiento.fillna(0)]
-        fig = go.Figure(go.Bar(x=p.cumplimiento, y=p.programa, orientation='h', marker_color=colores,
-                               text=[f'{fmt_pct(v, 0)}  ·  {int(c)} {tr("crit.", "crit.")} · {int(n)} NC' for v, c, n in zip(p.cumplimiento, p.criterios, p.nc)],
-                               textposition='auto', hovertemplate='%{y}<br>%{x:.0f}%<extra></extra>'))
-        fig.update_layout(height=max(260, 34 * len(p) + 40), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-                          font=dict(color='#ffffff', size=12), margin=dict(l=8, r=8, t=10, b=10),
-                          xaxis=dict(range=[0, 105], showgrid=True, gridcolor='#22384d', title='%'), yaxis=dict(autorange='reversed'))
-        st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False}, key='bpa_prog')
-        if (prog.nc > 0).any():
-            peor = prog.sort_values('cumplimiento').iloc[0]
-            st.markdown('<div class="lk-note">' + tr(f'El frente más afectado es <b>{peor.programa}</b> ({fmt_pct(peor.cumplimiento, 0)}, {int(peor.nc)} no conformidades).',
-                                                     f'The most affected area is <b>{peor.programa}</b> ({fmt_pct(peor.cumplimiento, 0)}, {int(peor.nc)} non-conformities).') + '</div>',
-                        unsafe_allow_html=True)
+    seccion(1, 'Cumplimiento por programa', 'Compliance by programme')
+    prog = bpa.cumplimiento_programas(items)
+    n_h, n_c = int((prog.nc > 0).sum()), int((prog.nc == 0).sum())
+    filtro = st.segmented_control(tr('Ver', 'Show'), ['hallazgos', 'todos', 'conformes'], key='bpa_filtro_prog', label_visibility='collapsed',
+                                  format_func=lambda k: {'todos': tr(f'Todos ({len(prog)})', f'All ({len(prog)})'),
+                                                         'hallazgos': tr(f'Con hallazgos ({n_h})', f'With findings ({n_h})'),
+                                                         'conformes': tr(f'Conformes ({n_c})', f'Compliant ({n_c})')}[k]) or 'hallazgos'
+    p = prog if filtro == 'todos' else (prog[prog.nc > 0] if filtro == 'hallazgos' else prog[prog.nc == 0])
+    p = p.sort_values(['cumplimiento', 'programa'])
+    barras = ''
+    for _, f in p.iterrows():
+        v = f.cumplimiento if pd.notna(f.cumplimiento) else 0
+        col = color_prog(f.cumplimiento)
+        nc_txt = tr(f'{int(f.nc)} no conformidad' + ('es' if f.nc != 1 else ''), f'{int(f.nc)} non-conformit' + ('ies' if f.nc != 1 else 'y'))
+        barras += (f'<div class="bp-prog"><div class="t"><span>{esc(f.programa)}</span><span style="color:{col}!important">{fmt_pct(v, 0)}</span></div>'
+                   f'<div class="bp-track"><div class="bp-fill" style="width:{max(v, 2):.1f}%;background:{col}"></div></div>'
+                   f'<div class="m">{int(f.criterios)} {tr("criterios", "criteria")} · {nc_txt}</div></div>')
+    st.markdown(f'<div class="bp-card">{barras or tr("Sin programas en este filtro.", "No programmes in this filter.")}</div>', unsafe_allow_html=True)
+    if n_h:
+        ps = prog[prog.nc > 0].sort_values('cumplimiento')
+        p1 = ps.iloc[0]
+        extra = (tr(f', seguido de <b>{esc(ps.iloc[1].programa)}</b> con {fmt_pct(ps.iloc[1].cumplimiento, 0)}',
+                    f', followed by <b>{esc(ps.iloc[1].programa)}</b> at {fmt_pct(ps.iloc[1].cumplimiento, 0)}') if len(ps) > 1 else '')
+        st.markdown('<div class="bp-txt">' + tr(f'El frente más afectado es <b>{esc(p1.programa)}</b>, con un cumplimiento del {fmt_pct(p1.cumplimiento, 0)}',
+                                                 f'The most affected area is <b>{esc(p1.programa)}</b>, at {fmt_pct(p1.cumplimiento, 0)} compliance')
+                    + extra + '.</div>', unsafe_allow_html=True)
 
     # ---------------- 2. no conformidades
-    with t2:
-        if nc.empty:
-            st.success(tr('Sin no conformidades en esta inspección. 🎉', 'No non-conformities in this inspection. 🎉'))
-        else:
-            f1, f2, f3 = st.columns([2, 2, 1])
-            clases = f1.multiselect(tr('Clasificación', 'Classification'), ['Critico', 'Mayor', 'Menor'], default=['Critico', 'Mayor', 'Menor'], key='bpa_cls')
-            estados = f2.multiselect(tr('Estado', 'Status'), ['Vencido', 'Abierto', 'Cerrado'], default=['Vencido', 'Abierto', 'Cerrado'], key='bpa_est',
-                                     format_func=lambda e: {'Vencido': tr('Vencido', 'Overdue'), 'Abierto': tr('Abierto', 'Open'), 'Cerrado': tr('Cerrado', 'Closed')}[e])
-            abrir = f3.toggle(tr('Desplegar todos', 'Expand all'), key='bpa_abrir')
-            vista = nc[nc.resultado.isin(clases) & nc.estado_calc.isin(estados)]
-            st.caption(tr(f'{len(vista)} hallazgos · ordenados por fecha de cumplimiento', f'{len(vista)} findings · sorted by due date'))
-            col_est = {'Vencido': ROJO, 'Abierto': GOLD, 'Cerrado': VERDE}
-            for _, f in vista.iterrows():
-                n_sem = int(rec.get(f.fila, 1))
-                rec_txt = tr(f' · 🔁 {n_sem} semanas seguidas', f' · 🔁 {n_sem} weeks running') if n_sem > 1 else ''
-                titulo = (f'{f.codigo} · {f.programa[:40]} · {tr(f.resultado, {"Critico": "Critical", "Mayor": "Major", "Menor": "Minor"}[f.resultado])}'
-                          f' · {tr("vence", "due")} {fmt_fecha(f.fecha_compromiso)} · {tr(f.estado_calc, {"Vencido": "Overdue", "Abierto": "Open", "Cerrado": "Closed"}[f.estado_calc])}{rec_txt}')
-                with st.expander(titulo, expanded=abrir):
-                    st.markdown(chip(f.resultado.upper(), COLOR_RES[f.resultado]) + chip(f.estado_calc.upper(), col_est[f.estado_calc]) +
-                                (chip(tr(f'RECURRENTE {n_sem} SEM', f'RECURRING {n_sem} WKS'), '#c0a7ff') if n_sem > 1 else ''),
-                                unsafe_allow_html=True)
-                    st.markdown(f'<div class="lk-nc-meta"><b>{tr("Criterio", "Criterion")}:</b> {f.criterio}<br>'
-                                f'<b>{tr("Observación", "Observation")}:</b> {f.observacion or "—"}<br>'
-                                f'<b>{tr("Análisis de causa", "Root cause")}:</b> {f.causa or "—"}<br>'
-                                f'<b>{tr("Acción", "Action")}:</b> {f.accion or "—"}<br>'
-                                f'<b>{tr("Responsable", "Owner")}:</b> {f.responsable or "—"} · <b>{tr("Entregable", "Deliverable")}:</b> {f.entregable or "—"}<br>'
-                                f'<b>{tr("Fecha de cumplimiento", "Due date")}:</b> {fmt_fecha(f.fecha_compromiso)}'
-                                + (f' · <b>{tr("Cierre", "Closed on")}:</b> {fmt_fecha(f.fecha_cierre)}' if f.fecha_cierre else '')
-                                + f' · {tr("Fila del Excel", "Excel row")} {f.fila}</div>', unsafe_allow_html=True)
-            plan = nc[['codigo', 'programa', 'criterio', 'resultado', 'observacion', 'causa', 'accion', 'responsable', 'entregable',
-                       'fecha_compromiso', 'estado_calc', 'fila']].rename(columns={'estado_calc': 'estado'})
-            buf = io.BytesIO()
-            plan.to_excel(buf, index=False, sheet_name='Plan de accion')
-            st.download_button(tr('⬇ Descargar plan de acción (Excel)', '⬇ Download action plan (Excel)'), buf.getvalue(),
-                               file_name=f'Plan_accion_{m["fecha"]}.xlsx', mime=fu.XLSX, key='bpa_plan')
+    seccion(2, 'No conformidades y acciones correctivas', 'Non-conformities and corrective actions')
+    if nc.empty:
+        st.success(tr('Sin no conformidades en esta inspección. 🎉', 'No non-conformities in this inspection. 🎉'))
+    else:
+        st.markdown('<div class="bp-txt">' + tr('Filtra por clasificación o fecha de cumplimiento y despliega cada hallazgo para ver su acción correctiva.',
+                                                 'Filter by classification or due date and expand each finding to see its corrective action.') + '</div>',
+                    unsafe_allow_html=True)
+        clases = ['todos'] + [c for c in ('Critico', 'Mayor', 'Menor') if (nc.resultado == c).any()]
+        cls = st.segmented_control(tr('Clasificación', 'Classification'), clases, key='bpa_cls', label_visibility='collapsed',
+                                   format_func=lambda k: tr(f'Todos ({len(nc)})', f'All ({len(nc)})') if k == 'todos' else
+                                   f'{tr({"Critico": "Críticas", "Mayor": "Mayores", "Menor": "Menores"}[k], {"Critico": "Critical", "Mayor": "Major", "Menor": "Minor"}[k])} ({int((nc.resultado == k).sum())})') or 'todos'
+        g1, g2, g3 = st.columns([2.2, 1.4, 1], vertical_alignment='center')
+        fechas = ['todas'] + [str(d) for d in sorted(nc.fecha_compromiso.dropna().unique())]
+        fsel = g1.selectbox(tr('Fecha', 'Date'), fechas, key='bpa_fecha', label_visibility='collapsed',
+                            format_func=lambda k: tr('Todas las fechas', 'All dates') if k == 'todas' else
+                            tr('Vence ', 'Due ') + fecha_corta(date.fromisoformat(k)))
+        esel = g2.selectbox(tr('Estado', 'Status'), ['todos', 'Vencido', 'Abierto', 'Cerrado'], key='bpa_estado', label_visibility='collapsed',
+                            format_func=lambda k: tr('Todos los estados', 'All statuses') if k == 'todos' else tr(k, EST_EN[k]))
+        abrir = g3.toggle(tr('Desplegar todos', 'Expand all'), key='bpa_abrir')
+        vista = nc
+        if cls != 'todos':
+            vista = vista[vista.resultado == cls]
+        if fsel != 'todas':
+            vista = vista[vista.fecha_compromiso == date.fromisoformat(fsel)]
+        if esel != 'todos':
+            vista = vista[vista.estado_calc == esel]
+        tarjetas = ''
+        for _, f in vista.iterrows():
+            col = C_CLS[f.resultado]
+            n_sem = int(rec.get(f.fila, 1))
+            pills = f'<span class="bp-pill" style="background:{C_EST[f.estado_calc]}22;color:{C_EST[f.estado_calc]}!important">{tr(f.estado_calc, EST_EN[f.estado_calc]).upper()}</span>'
+            if n_sem > 1:
+                pills += f'<span class="bp-pill" style="background:#b18cff22;color:#c9adff!important">🔁 {n_sem} {tr("SEMANAS", "WEEKS")}</span>'
+            cuerpo = (f'<b>{tr("Criterio", "Criterion")}:</b> {esc(f.criterio)}<br><b>{tr("Observación", "Observation")}:</b> {esc(f.observacion) or "—"}<br>'
+                      f'<b>{tr("Análisis de causa", "Root cause")}:</b> {esc(f.causa) or "—"}<br><b>{tr("Acción correctiva", "Corrective action")}:</b> {esc(f.accion) or "—"}<br>'
+                      f'<b>{tr("Responsable", "Owner")}:</b> {esc(f.responsable) or "—"} · <b>{tr("Entregable", "Deliverable")}:</b> {esc(f.entregable) or "—"}'
+                      + (f'<br><b>{tr("Cerrado el", "Closed on")}:</b> {fmt_fecha(f.fecha_cierre)}' if f.fecha_cierre else ''))
+            tarjetas += (f'<details class="bp-nc"{" open" if abrir else ""}><summary><div class="bp-bar" style="background:{col}"></div><div>'
+                         f'<div class="k">{f.codigo} · {esc(f.programa)}</div><div class="tt">{esc(f.titulo)}</div>'
+                         f'<div class="mm"><b style="color:{col}!important">{tr(f.resultado, CLS_EN[f.resultado])}</b> · {tr("Vence", "Due")} {fecha_corta(f.fecha_compromiso)}'
+                         f' · {tr("Fila", "Row")} {f.fila}{pills}</div></div><div class="bp-chev">⌄</div></summary>'
+                         f'<div class="bp-body">{cuerpo}</div></details>')
+        st.markdown(f'<div class="bp-card"><div class="bp-sub" style="margin-bottom:10px">{len(vista)} '
+                    f'{tr("hallazgos encontrados", "findings found")}</div>{tarjetas}</div>', unsafe_allow_html=True)
+        plan = nc[['codigo', 'programa', 'titulo', 'criterio', 'resultado', 'observacion', 'causa', 'accion', 'responsable', 'entregable',
+                   'fecha_compromiso', 'estado_calc', 'fila']].rename(columns={'estado_calc': 'estado'})
+        buf = io.BytesIO()
+        plan.to_excel(buf, index=False, sheet_name='Plan de accion')
+        st.download_button(tr('⬇ Descargar plan de acción (Excel)', '⬇ Download action plan (Excel)'), buf.getvalue(),
+                           file_name=f'Plan_accion_{m["fecha"]}.xlsx', mime=fu.XLSX, key='bpa_plan')
 
     # ---------------- 3. cronograma
-    with t3:
-        if nc.empty:
-            st.info(tr('Sin compromisos pendientes.', 'No pending commitments.'))
-        else:
-            pend = nc[nc.estado_calc != 'Cerrado']
-            futuras = pend[pend.fecha_compromiso.notna() & (pend.fecha_compromiso >= hoy)]
-            prox = futuras.fecha_compromiso.min() if not futuras.empty else None
-            vencidos = int((pend.estado_calc == 'Vencido').sum())
-            c1, c2, c3 = st.columns(3)
-            kpi(c1, tr('Próximo vencimiento', 'Next due date'), fmt_fecha(prox) if prox else '—',
-                tr(f'en {(prox - hoy).days} días', f'in {(prox - hoy).days} days') if prox else '', GOLD)
-            kpi(c2, tr(f'Vencidos al {fmt_fecha(hoy)}', f'Overdue as of {fmt_fecha(hoy)}'), vencidos, '', ROJO if vencidos else VERDE)
-            kpi(c3, tr('Abiertos', 'Open'), len(pend))
-            fechas = sorted(nc.fecha_compromiso.dropna().unique())
-            fig = go.Figure()
-            for cls in ('Critico', 'Mayor', 'Menor'):
-                fig.add_trace(go.Bar(x=[fmt_fecha(d) for d in fechas], y=[int(((nc.fecha_compromiso == d) & (nc.resultado == cls)).sum()) for d in fechas],
-                                     name=tr(cls, {'Critico': 'Critical', 'Mayor': 'Major', 'Menor': 'Minor'}[cls]), marker_color=COLOR_RES[cls]))
-            fig.update_layout(barmode='stack', height=300, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-                              font=dict(color='#ffffff', size=12), margin=dict(l=8, r=8, t=10, b=10),
-                              legend=dict(orientation='h', y=-0.2), yaxis=dict(title=tr('Hallazgos', 'Findings'), gridcolor='#22384d', dtick=1))
-            st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False}, key='bpa_crono')
+    if not nc.empty:
+        seccion(3, 'Cronograma de cumplimiento', 'Compliance timeline')
+        pend = nc[nc.estado_calc != 'Cerrado']
+        futuras = pend[pend.fecha_compromiso.notna() & (pend.fecha_compromiso >= hoy)]
+        prox = futuras.fecha_compromiso.min() if not futuras.empty else None
+        vencidos = int((pend.estado_calc == 'Vencido').sum())
+        dias = (prox - hoy).days if prox else None
+        en_dias = '' if prox is None else (tr('Hoy', 'Today') if dias == 0 else tr(f'En {dias} día' + ('s' if dias != 1 else ''), f'In {dias} day' + ('s' if dias != 1 else '')))
+        fechas_c = sorted(nc.fecha_compromiso.dropna().unique())
+        mx = max([int((nc.fecha_compromiso == d).sum()) for d in fechas_c] or [1])
+        filas = ''
+        for d in fechas_c:
+            segs = ''
+            tot = 0
+            for c in ('Critico', 'Mayor', 'Menor'):
+                n = int(((nc.fecha_compromiso == d) & (nc.resultado == c)).sum())
+                if n:
+                    tot += n
+                    segs += f'<div class="bp-seg" style="width:{n / mx * 100:.1f}%;background:{C_CLS[c]}">{n}</div>'
+            vencida = d < hoy and ((nc.fecha_compromiso == d) & (nc.estado_calc == 'Vencido')).any()
+            filas += (f'<div class="bp-row"><div class="d" style="{"color:" + C_ROJO + "!important" if vencida else ""}">{fecha_corta(d)}</div>'
+                      f'<div class="bars">{segs}</div><div class="n">{tot}</div></div>')
+        leyenda = ' '.join(f'<span style="margin:0 8px;font-size:.8rem;color:#b9c6d2!important"><span class="bp-dot" style="background:{C_CLS[c]};width:8px;height:8px"></span>'
+                           f'{tr(c, CLS_EN[c])}</span>' for c in ('Critico', 'Mayor', 'Menor') if (nc.resultado == c).any())
+        st.markdown(f'''<div class="bp-card"><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,.08)">
+<div><div class="bp-sub">{tr("Próximo vencimiento", "Next due date")}</div><div style="font-size:1.6rem;font-weight:800;color:#fff">{fecha_corta(prox)}</div>
+<div class="bp-sub">{en_dias}</div></div>
+<div><div class="bp-sub">{tr("Casos vencidos al", "Overdue as of")} {fecha_corta(hoy)}</div>
+<div style="font-size:1.6rem;font-weight:800;color:{C_ROJO if vencidos else C_VERDE}!important">{vencidos}</div>
+<div class="bp-sub">{len(pend)} {tr("abiertos en total", "open in total")}</div></div></div>
+{filas}<div style="text-align:center;margin-top:8px">{leyenda}</div></div>''', unsafe_allow_html=True)
 
-    # ---------------- 4. frentes
-    with t4:
-        if nc.empty:
-            st.info(tr('Sin hallazgos para agrupar.', 'No findings to group.'))
-        else:
-            st.markdown(tr(f'Las {len(nc)} no conformidades se agrupan en frentes operativos para no duplicar solicitudes a Dincer.',
-                           f'The {len(nc)} non-conformities are grouped into operational fronts to avoid duplicate requests to Dincer.'))
-            nombres_f = {k: n for k, n, _ in bpa.FRENTES}
-            grupos = nc.groupby('frente', sort=False)
-            orden = sorted(grupos.groups, key=lambda k: -len(grupos.groups[k]))
-            for i in range(0, len(orden), 3):
-                cols = st.columns(3, gap='medium')
-                for col, clave in zip(cols, orden[i:i + 3]):
-                    g = grupos.get_group(clave)
-                    titulo = tr(nombres_f.get(clave, ('Otros', 'Other')))
-                    col.markdown(f'<div class="lk-card"><div style="font-size:2rem;font-weight:800;color:{GOLD}">{len(g)}</div><h4>{titulo}</h4>'
-                                 f'<div class="lk-note">{", ".join(g.codigo)}<br>{"; ".join(o[:70] for o in g.observacion if o)}</div></div>',
-                                 unsafe_allow_html=True)
-            st.caption(tr('Agrupación automática por palabras clave del criterio y la observación.',
-                          'Automatic grouping by keywords in the criterion and observation.'))
+    # ---------------- 4. frentes operativos
+    if not nc.empty:
+        seccion(4, 'Principales problemas que debemos atacar', 'Main issues to tackle')
+        grupos = nc.groupby('frente', sort=False)
+        orden = sorted(grupos.groups, key=lambda k: -len(grupos.groups[k]))
+        st.markdown('<div class="bp-txt">' + tr(f'Las <b>{len(nc)} no conformidades</b> se agrupan en <b>{len(orden)} frentes operativos</b>, '
+                                                 'para no duplicar esfuerzos ni solicitudes a Dincer.',
+                                                 f'The <b>{len(nc)} non-conformities</b> group into <b>{len(orden)} operational fronts</b>, '
+                                                 'to avoid duplicating efforts and requests to Dincer.') + '</div>', unsafe_allow_html=True)
+        nombres_f = {k: n for k, n, _ in bpa.FRENTES}
+        bloques = ''
+        for clave in orden:
+            g = grupos.get_group(clave)
+            peor = 'Critico' if (g.resultado == 'Critico').any() else ('Mayor' if (g.resultado == 'Mayor').any() else 'Menor')
+            col = C_CLS[peor]
+            n = len(g)
+            bloques += (f'<div class="bp-fr"><div class="bp-num" style="color:{col}!important">{n}</div><div>'
+                        f'<div class="t">{tr(nombres_f.get(clave, ("Otros", "Other")))}</div>'
+                        f'<div class="s">{tr(DESC_FRENTE.get(clave, DESC_FRENTE["otros"]))}</div>'
+                        f'<div class="c" style="color:{col}!important">{n} {tr("criterio" if n == 1 else "criterios", "criterion" if n == 1 else "criteria")} '
+                        f'{tr("asociado" if n == 1 else "asociados", "linked")} · {", ".join(g.codigo)}</div></div></div>')
+        st.markdown(f'<div class="bp-card">{bloques}</div>', unsafe_allow_html=True)
 
-    # ---------------- 5. evolucion semanal
-    with t5:
-        if len(tendencia) < 2:
-            st.info(tr('La evolución aparece desde la segunda semana con Excel cargado.', 'The trend appears from the second week with an Excel file.'))
-        else:
-            fig = go.Figure()
-            fig.add_trace(go.Bar(x=tendencia.semana, y=tendencia.nc, name=tr('No conformidades', 'Non-conformities'), marker_color=ROJO, yaxis='y2', opacity=.55))
-            fig.add_trace(go.Scatter(x=tendencia.semana, y=tendencia.cumplimiento, name=tr('Cumplimiento ponderado %', 'Weighted compliance %'),
-                                     mode='lines+markers', line=dict(color=AQUA, width=3)))
-            fig.update_layout(height=330, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font=dict(color='#ffffff', size=12),
-                              margin=dict(l=8, r=8, t=10, b=10), legend=dict(orientation='h', y=-0.2),
-                              yaxis=dict(title='%', gridcolor='#22384d'), yaxis2=dict(overlaying='y', side='right', showgrid=False, title='NC'))
-            st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False}, key='bpa_trend')
-            recurrentes = ultimo[ultimo.semanas_con_nc > 1].sort_values('semanas_con_nc', ascending=False)
-            c1, c2 = st.columns(2, gap='large')
-            with c1:
-                st.markdown(tr(f'#### 🔁 Hallazgos recurrentes ({len(recurrentes)})', f'#### 🔁 Recurring findings ({len(recurrentes)})'))
-                for _, f in recurrentes.iterrows():
-                    st.markdown(f'<div class="lk-file">🔁 <b>{int(f.semanas_con_nc)} {tr("sem.", "wks")}</b> · {f.criterio[:90]}</div>', unsafe_allow_html=True)
-                if recurrentes.empty:
-                    st.caption(tr('Ninguno: todos los hallazgos son nuevos esta semana.', 'None: all findings are new this week.'))
-            with c2:
-                st.markdown(tr(f'#### ✅ Cerrados desde la inspección anterior ({len(cerrados)})', f'#### ✅ Closed since previous inspection ({len(cerrados)})'))
-                for c in cerrados:
-                    st.markdown(f'<div class="lk-file">✅ {c[:100]}</div>', unsafe_allow_html=True)
-                if not cerrados:
-                    st.caption(tr('Ninguno todavía.', 'None yet.'))
+    # ---------------- 5. evolucion
+    seccion(5, 'Evolución semanal', 'Weekly trend')
+    if len(tendencia) < 2:
+        st.markdown('<div class="bp-txt">' + tr('La evolución, los hallazgos recurrentes y los cerrados aparecen desde la segunda semana con Excel cargado.',
+                                                 'The trend, recurring and closed findings appear from the second week with an Excel file.') + '</div>',
+                    unsafe_allow_html=True)
+    else:
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=tendencia.semana, y=tendencia.mayor + tendencia.critico, name=tr('NC mayores/críticas', 'Major/critical NC'),
+                             marker_color=C_NARANJA, yaxis='y2', opacity=.85))
+        fig.add_trace(go.Bar(x=tendencia.semana, y=tendencia.menor, name=tr('NC menores', 'Minor NC'), marker_color=C_AMARILLO, yaxis='y2', opacity=.85))
+        fig.add_trace(go.Scatter(x=tendencia.semana, y=tendencia.conformidad, name=tr('Conformidad %', 'Conformity %'),
+                                 mode='lines+markers', line=dict(color=C_VERDE, width=3), marker=dict(size=8)))
+        fig.add_trace(go.Scatter(x=tendencia.semana, y=tendencia.cumplimiento, name=tr('Cumplimiento ponderado %', 'Weighted compliance %'),
+                                 mode='lines+markers', line=dict(color=AQUA, width=2, dash='dot')))
+        fig.update_layout(barmode='stack', height=320, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+                          font=dict(color='#e6edf3', size=12), margin=dict(l=8, r=8, t=10, b=10), legend=dict(orientation='h', y=-0.2),
+                          yaxis=dict(title='%', gridcolor='rgba(255,255,255,.08)'), yaxis2=dict(overlaying='y', side='right', showgrid=False, title='NC'))
+        st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False}, key='bpa_trend')
+        recurrentes = ultimo[ultimo.semanas_con_nc > 1].sort_values('semanas_con_nc', ascending=False)
+        rec_html = ''.join(f'<div class="bp-fr"><div class="bp-num" style="color:#c9adff!important">{int(f.semanas_con_nc)}</div><div>'
+                           f'<div class="t">{esc(titulo_corto(f.observacion, f.criterio))}</div><div class="s">{esc(f.programa)} · '
+                           f'{tr("semanas seguidas", "weeks running")}</div></div></div>' for _, f in recurrentes.iterrows())
+        cer_html = ''.join(f'<div class="bp-fr"><div class="bp-num" style="color:{C_VERDE}!important">✓</div><div>'
+                           f'<div class="t">{esc(titulo_corto("", c))}</div></div></div>' for c in cerrados)
+        e1, e2 = st.columns(2, gap='medium')
+        e1.markdown(f'<div class="bp-card"><div class="t" style="font-weight:800;color:#fff">🔁 {tr("Hallazgos recurrentes", "Recurring findings")} ({len(recurrentes)})</div>'
+                    f'{rec_html or "<div class=bp-sub>" + tr("Ninguno: todos son nuevos.", "None: all are new.") + "</div>"}</div>', unsafe_allow_html=True)
+        e2.markdown(f'<div class="bp-card"><div class="t" style="font-weight:800;color:#fff">✅ {tr("Cerrados desde la inspección anterior", "Closed since previous inspection")} ({len(cerrados)})</div>'
+                    f'{cer_html or "<div class=bp-sub>" + tr("Ninguno todavía.", "None yet.") + "</div>"}</div>', unsafe_allow_html=True)
 
-    # ---------------- evaluacion ejecutiva
-    st.markdown('---')
-    st.markdown(tr('### 📝 Evaluación ejecutiva', '### 📝 Executive assessment'))
+    # ---------------- 6. evaluacion ejecutiva
+    seccion(6, 'Evaluación ejecutiva', 'Executive assessment')
     vencidos = int((nc.estado_calc == 'Vencido').sum()) if not nc.empty else 0
     recur = int((ultimo.semanas_con_nc > 1).sum()) if not ultimo.empty else 0
-    prog = bpa.cumplimiento_programas(items)
-    peores = ', '.join(prog[prog.nc > 0].sort_values('cumplimiento').programa.head(2)) or '—'
+    peores = [esc(x).lower() for x in prog[prog.nc > 0].sort_values('cumplimiento').programa.head(3)]
+    peores_txt = (', '.join(peores[:-1]) + tr(' y ', ' and ') + peores[-1]) if len(peores) > 1 else (peores[0] if peores else '—')
     delta = ''
     if len(tendencia) > 1:
-        d = tendencia.cumplimiento.iloc[-1] - tendencia.cumplimiento.iloc[-2]
-        delta = tr(f' Frente a la semana anterior el cumplimiento {"mejoró" if d >= 0 else "bajó"} {fmt_pct(abs(d))}.',
-                   f' Compared with the previous week, compliance {"improved" if d >= 0 else "fell"} {fmt_pct(abs(d))}.')
-    st.markdown('<div class="lk-card"><div class="lk-note" style="font-size:.9rem">' + tr(
-        f'Conformidad de <b>{fmt_pct(r["conformidad_simple"])}</b> y cumplimiento ponderado de <b>{fmt_pct(r["cumplimiento_promedio"])}</b>, '
-        f'con <b>{len(nc)}</b> no conformidades ({r["mayor"]} mayores, {r["menor"]} menores, {r["critico"]} críticas). '
-        f'Las áreas más afectadas son: {peores}. Hay <b>{vencidos}</b> compromisos vencidos y <b>{recur}</b> hallazgos que se repiten de semanas anteriores.'
-        f'{delta} El foco no es solo subir el porcentaje sino cerrar de forma efectiva las no conformidades recurrentes.',
-        f'Conformity of <b>{fmt_pct(r["conformidad_simple"])}</b> and weighted compliance of <b>{fmt_pct(r["cumplimiento_promedio"])}</b>, '
-        f'with <b>{len(nc)}</b> non-conformities ({r["mayor"]} major, {r["menor"]} minor, {r["critico"]} critical). '
-        f'Most affected areas: {peores}. There are <b>{vencidos}</b> overdue commitments and <b>{recur}</b> findings recurring from previous weeks.'
-        f'{delta} The focus is not only raising the percentage but effectively closing recurring non-conformities.') + '</div></div>',
-        unsafe_allow_html=True)
+        d = tendencia.conformidad.iloc[-1] - tendencia.conformidad.iloc[-2]
+        delta = tr(f' Frente a la inspección anterior la conformidad {"mejoró" if d >= 0 else "bajó"} {fmt_pct(abs(d))}.',
+                   f' Compared with the previous inspection, conformity {"improved" if d >= 0 else "fell"} {fmt_pct(abs(d))}.')
+    favorable = r['conformidad_simple'] >= 85
+    p1 = tr(f'El resultado general es {"favorable" if favorable else "preocupante"} en cantidad de criterios conformes '
+            f'({fmt_pct(r["conformidad_simple"])}; ponderado {fmt_pct(r["cumplimiento_promedio"])}). '
+            f'{"Sin embargo, l" if favorable else "L"}os problemas de {peores_txt} siguen siendo relevantes.{delta}',
+            f'The overall result is {"favourable" if favorable else "concerning"} in terms of compliant criteria '
+            f'({fmt_pct(r["conformidad_simple"])}; weighted {fmt_pct(r["cumplimiento_promedio"])}). '
+            f'{"However, " if favorable else ""}issues in {peores_txt} remain relevant.{delta}')
+    p2 = tr('<b>El objetivo no debería ser únicamente mejorar el porcentaje de cumplimiento, sino conseguir el cierre efectivo '
+            'de las no conformidades recurrentes.</b>',
+            '<b>The goal should not only be to raise the compliance percentage, but to effectively close recurring non-conformities.</b>')
+    cerr = int((nc.estado_calc == 'Cerrado').sum()) if not nc.empty else 0
+    p3 = tr(f'Hay <b>{len(nc)}</b> no conformidades: <b>{cerr}</b> con cierre documentado, <b>{vencidos}</b> vencidas y '
+            f'<b>{recur}</b> que se repiten de semanas anteriores.'
+            + ('' if cerr else ' Como el Excel no tiene columna de estado o fecha de cierre, todas aparecen pendientes de verificar.'),
+            f'There are <b>{len(nc)}</b> non-conformities: <b>{cerr}</b> with documented closure, <b>{vencidos}</b> overdue and '
+            f'<b>{recur}</b> recurring from previous weeks.'
+            + ('' if cerr else ' As the Excel has no status or closing-date column, all appear as pending verification.'))
+    st.markdown(f'<div class="bp-txt"><p>{p1}</p><p>{p2}</p><p>{p3}</p></div>', unsafe_allow_html=True)
 
 
 if tipo == 'cajas':
