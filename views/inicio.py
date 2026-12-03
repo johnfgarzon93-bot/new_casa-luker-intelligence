@@ -129,3 +129,62 @@ with st.container(key='home_areas'):
                 st.markdown(mini_temperatura(), unsafe_allow_html=True)
             if area.id == 'estrategia':
                 st.markdown(mini_estrategia(), unsafe_allow_html=True)
+
+# ----------------------------------------------------------------------------- generar informe (PDF)
+with st.container(border=True, key='home_informe'):
+    from core import informe as inf
+    from core.bpa import etiqueta_semana
+    from core.i18n import idioma
+
+    st.markdown(f'#### 📄 {tr("Generar informe", "Generate report")}')
+    st.caption(tr('Informe semanal en PDF con la marca Casa Luker: pallets de prueba, revisión de pallets, autoinspección BPA '
+                  'y temperatura del chiller. Incluye además el informe BPA listo para enviar a Dinçer.',
+                  'Weekly PDF report with Casa Luker branding: trial pallets, pallet review, GMP self-inspection and chiller '
+                  'temperature. Also includes the GMP report ready to send to Dinçer.'))
+    try:
+        _semanas = inf.semanas_disponibles()
+    except Exception:
+        _semanas = []
+    if not _semanas:
+        st.info(tr('Todavía no hay semanas con datos en Drive.', 'There are no weeks with data in Drive yet.'))
+    else:
+        c1, c2, c3 = st.columns([2, 2, 1])
+        _sem = c1.selectbox(tr('Semana', 'Week'), _semanas, format_func=lambda s: etiqueta_semana(s, idioma()), key='inf_sem')
+        _areas = c2.multiselect(tr('Áreas', 'Areas'), ['calidad', 'logistica', 'estrategia'], default=['calidad'], key='inf_areas',
+                                format_func=lambda k: {'calidad': tr('Calidad', 'Quality'),
+                                                       'logistica': tr('Logística (próximamente)', 'Logistics (coming soon)'),
+                                                       'estrategia': tr('Estrategia (próximamente)', 'Strategy (coming soon)')}[k])
+        _lang = c3.radio(tr('Idioma del informe', 'Report language'), ['es', 'en'], index=0 if idioma() == 'es' else 1,
+                         format_func=lambda k: 'Español' if k == 'es' else 'English', key='inf_lang')
+        if [a for a in _areas if a != 'calidad']:
+            st.caption(tr('Logística y Estrategia se agregarán al informe más adelante; por ahora se genera Calidad.',
+                          'Logistics and Strategy will be added to the report later; Quality is generated for now.'))
+        if st.button(tr('📄 Generar informe', '📄 Generate report'), type='primary', use_container_width=True,
+                     disabled='calidad' not in _areas, key='inf_btn'):
+            with st.spinner(tr('Reuniendo los datos de Drive y armando el PDF…', 'Collecting Drive data and building the PDF…')):
+                try:
+                    _d = inf.recopilar(_sem)
+                    st.session_state['inf_pdf'] = {
+                        'sem': _sem, 'lang': _lang, 'logo': bool(_d.get('logo')),
+                        'completo': inf.informe_completo(_d, _lang),
+                        'bpa': inf.informe_bpa(_d, _lang) if _d.get('bpa') else None}
+                except Exception as e:
+                    st.session_state.pop('inf_pdf', None)
+                    st.error(tr('No se pudo generar el informe: ', 'Could not generate the report: ') + f'{type(e).__name__}: {e}')
+        _r = st.session_state.get('inf_pdf')
+        if _r and _r['sem'] == _sem:
+            _etq = f"{_r['sem'].isoformat()}_{_r['lang'].upper()}"
+            d1, d2 = st.columns(2)
+            d1.download_button(tr('⬇ Informe completo de Calidad (PDF)', '⬇ Full Quality report (PDF)'), _r['completo'],
+                               file_name=f'CasaLuker_Informe_Calidad_{_etq}.pdf', mime='application/pdf',
+                               use_container_width=True, key='inf_dl_completo')
+            if _r['bpa']:
+                d2.download_button(tr('⬇ Informe BPA para Dinçer (PDF)', '⬇ GMP report for Dinçer (PDF)'), _r['bpa'],
+                                   file_name=f'CasaLuker_BPA_Dincer_{_etq}.pdf', mime='application/pdf',
+                                   use_container_width=True, key='inf_dl_bpa')
+            else:
+                d2.info(tr('Esta semana no tiene Excel F-052, así que no hay informe BPA.',
+                           'This week has no F-052 Excel, so there is no GMP report.'))
+            if not _r['logo']:
+                st.caption(tr('ℹ️ Para usar el logo: sube un PNG o JPG con "logo" en el nombre a la carpeta BPA de Drive.',
+                              'ℹ️ To use the logo: upload a PNG or JPG with "logo" in its name to the BPA Drive folder.'))
