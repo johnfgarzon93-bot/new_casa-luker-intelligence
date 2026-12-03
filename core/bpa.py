@@ -128,6 +128,20 @@ def semana_desde_texto(texto: str):
             return date(2000 + y, mth, d)
         except ValueError:
             pass
+    # Nombres tipo "Semana 1. Sep 7 al 11" u "Oct 26 al 28" (sin año): se toma el año más reciente que no quede en el futuro
+    meses = {'ene': 1, 'jan': 1, 'feb': 2, 'mar': 3, 'abr': 4, 'apr': 4, 'may': 5, 'jun': 6, 'jul': 7,
+             'ago': 8, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dic': 12, 'dec': 12}
+    m = re.search(r'\b(ene|jan|feb|mar|abr|apr|may|jun|jul|ago|aug|sep|oct|nov|dic|dec)[a-z]*\.?\s*(\d{1,2})(?!\d)', t, re.I)
+    if m:
+        mes, dia = meses[m.group(1).lower()], int(m.group(2))
+        hoy_ = date.today()
+        for anio in (hoy_.year, hoy_.year - 1):
+            try:
+                f = date(anio, mes, dia)
+            except ValueError:
+                continue
+            if f <= hoy_ + timedelta(days=7):
+                return f
     return None
 
 
