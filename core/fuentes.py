@@ -1,0 +1,193 @@
+"""
+Carpetas de inspecciones: lee Google Drive (si esta configurado) o, como respaldo, la carpeta del repositorio.
+
+Configuracion en Streamlit > Settings > Secrets (ver MANUAL_INSPECCIONES.md):
+
+    [inspecciones]
+    drive_carpeta_cajas = "https://drive.google.com/drive/folders/XXXX"   # carpeta madre de Cajas
+    drive_carpeta_bpa   = "https://drive.google.com/drive/folders/YYYY"   # carpeta madre de BPA Bodega
+
+    [gcp_service_account]
+    type = "service_account"
+    ...  (contenido del JSON de la cuenta de servicio)
+
+Estructura esperada (en Drive o en data/inspecciones/ del repositorio):
+    Cajas/       2026-S49/  fotos, videos, PDF, informes...
+    BPA Bodega/  2026-S49/  F052_2026-12-02.xlsx
+El nombre de la carpeta semanal puede ser "2026-S49", "Semana 49 2026" o una fecha ("2026-12-02").
+"""
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+import re
+import time
+
+import requests
+import streamlit as st
+
+from core.bpa import semana_desde_texto
+from core.datos import RAIZ
+
+CARPETA_REPO = RAIZ / 'data' / 'inspecciones'
+MIME_CARPETA = 'application/vnd.google-apps.folder'
+MIME_SHEET = 'application/vnd.google-apps.spreadsheet'
+XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+
+@dataclass
+class Archivo:
+    nombre: str
+    tipo: str                 # imagen, video, pdf, excel, word, presentacion, carpeta, otro
+    origen: str               # drive | repo
+    ref: str                  # id de Drive o ruta local
+    tamano: int = 0
+    modificado: datetime | None = None
+    link: str = ''
+    mime: str = ''
+
+
+@dataclass
+class Carpeta:
+    nombre: str
+    fecha: date | None
+    origen: str
+    link: str = ''
+    archivos: list = field(default_factory=list)
+
+
+def _tipo(nombre: str, mime: str = '') -> str:
+    n, m = nombre.lower(), mime or ''
+    if m == MIME_CARPETA:
+        return 'carpeta'
+    if m == MIME_SHEET or n.endswith(('.xlsx', '.xlsm', '.xls', '.csv')):
+        return 'excel'
+    if m.startswith('image/') or n.endswith(('.jpg', '.jpeg', '.png', '.heic', '.webp', '.gif')):
+        return 'imagen'
+    if m.startswith('video/') or n.endswith(('.mp4', '.mov', '.avi', '.m4v', '.webm')):
+        return 'video'
+    if 'pdf' in m or n.endswith('.pdf'):
+        return 'pdf'
+    if 'document' in m or n.endswith(('.doc', '.docx')):
+        return 'word'
+    if 'presentation' in m or n.endswith(('.ppt', '.pptx')):
+        return 'presentacion'
+    return 'otro'
+
+
+# ------------------------------------------------------------------ configuracion
+def _secretos(seccion: str) -> dict:
+    try:
+        return dict(st.secrets.get(seccion, {}))
+    except Exception:
+        return {}
+
+
+def _id_carpeta(valor: str) -> str:
+    m = re.search(r'folders/([A-Za-z0-9_-]+)', valor or '') or re.search(r'[?&]id=([A-Za-z0-9_-]+)', valor or '')
+    return m.group(1) if m else (valor or '').strip()
+
+
+def carpeta_drive(clave: str) -> str:
+    """'cajas' o 'bpa' -> id de la carpeta madre en Drive ('' si no esta configurada)."""
+    return _id_carpeta(_secretos('inspecciones').get(f'drive_carpeta_{clave}', ''))
+
+
+def drive_configurado(clave: str) -> bool:
+    return bool(carpeta_drive(clave) and _secretos('gcp_service_account'))
+
+
+# ------------------------------------------------------------------ Google Drive (API REST con cuenta de servicio)
+_token_cache = {'token': None, 'vence': 0}
+
+
+def _token() -> str:
+    if _token_cache['token'] and time.time() < _token_cache['vence'] - 120:
+        return _token_cache['token']
+    from google.auth.transport.requests import Request
+    from google.oauth2 import service_account
+    cred = service_account.Credentials.from_service_account_info(
+        _secretos('gcp_service_account'), scopes=['https://www.googleapis.com/auth/drive.readonly'])
+    cred.refresh(Request())
+    _token_cache.update(token=cred.token, vence=time.time() + 3300)
+    return cred.token
+
+
+def _api(ruta: str, **params):
+    r = requests.get(f'https://www.googleapis.com/drive/v3/{ruta}', params=params,
+                     headers={'Authorization': f'Bearer {_token()}'}, timeout=30)
+    r.raise_for_status()
+    return r
+
+
+def _listar_drive(carpeta_id: str) -> list:
+    archivos, pagina = [], None
+    while True:
+        j = _api('files', q=f"'{carpeta_id}' in parents and trashed=false", pageSize=1000, pageToken=pagina,
+                 fields='nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink)',
+                 supportsAllDrives='true', includeItemsFromAllDrives='true', orderBy='name').json()
+        for f in j.get('files', []):
+            archivos.append(Archivo(nombre=f['name'], tipo=_tipo(f['name'], f['mimeType']), origen='drive', ref=f['id'],
+                                    tamano=int(f.get('size') or 0), mime=f['mimeType'], link=f.get('webViewLink', ''),
+                                    modificado=datetime.fromisoformat(f['modifiedTime'].replace('Z', '+00:00'))))
+        pagina = j.get('nextPageToken')
+        if not pagina:
+            return archivos
+
+
+# ------------------------------------------------------------------ repositorio (respaldo)
+def _listar_repo(ruta: Path) -> list:
+    if not ruta.is_dir():
+        return []
+    salida = []
+    for p in sorted(ruta.iterdir()):
+        if p.name.startswith(('.', '~$')) or p.name.lower() == 'readme.md':
+            continue
+        salida.append(Archivo(nombre=p.name, tipo='carpeta' if p.is_dir() else _tipo(p.name), origen='repo', ref=str(p),
+                              tamano=0 if p.is_dir() else p.stat().st_size,
+                              modificado=datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc)))
+    return salida
+
+
+# ------------------------------------------------------------------ API publica
+@st.cache_data(ttl=300, show_spinner=False)
+def semanas(clave: str) -> tuple:
+    """Carpetas semanales de 'cajas' o 'bpa', de la mas reciente a la mas antigua.
+    Devuelve (lista de Carpeta, origen, mensaje de error o '')."""
+    error = ''
+    if drive_configurado(clave):
+        try:
+            madre = carpeta_drive(clave)
+            hijos = _listar_drive(madre)
+            carpetas = []
+            sueltos = [a for a in hijos if a.tipo != 'carpeta']
+            for c in [a for a in hijos if a.tipo == 'carpeta']:
+                carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'drive',
+                                        c.link, _listar_drive(c.ref)))
+            if sueltos:   # archivos dejados directamente en la carpeta madre
+                carpetas.append(Carpeta('—', None, 'drive', '', sueltos))
+            return _ordenar(carpetas), 'drive', ''
+        except Exception as e:
+            error = f'{type(e).__name__}: {e}'
+    base = CARPETA_REPO / ('cajas' if clave == 'cajas' else 'bpa')
+    carpetas = []
+    for c in _listar_repo(base):
+        if c.tipo == 'carpeta':
+            carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'repo', '',
+                                    _listar_repo(Path(c.ref))))
+        else:
+            carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'repo', '', [c]))
+    return _ordenar(carpetas), 'repo', error
+
+
+def _ordenar(carpetas):
+    return sorted(carpetas, key=lambda c: (c.fecha or date.min, c.nombre), reverse=True)
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=60)
+def contenido(origen: str, ref: str, mime: str = '', modificado: str = '') -> bytes:
+    """Bytes de un archivo (Drive o repo). 'modificado' solo sirve para renovar la cache si el archivo cambia."""
+    if origen == 'repo':
+        return Path(ref).read_bytes()
+    if mime == MIME_SHEET:
+        return _api(f'files/{ref}/export', mimeType=XLSX).content
+    return _api(f'files/{ref}', alt='media', supportsAllDrives='true').content
