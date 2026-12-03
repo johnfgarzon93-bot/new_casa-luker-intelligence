@@ -79,3 +79,44 @@ def resumen_temperatura():
         }
     except Exception:
         return None
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def info_minuto_a_minuto():
+    """Archivo minuto a minuto mas reciente de la carpeta Temperatura (nombre con 'minuto'), o None."""
+    try:
+        carpeta = str(st.secrets.get('drive', {}).get('temperatura_folder_id', '')).strip()
+        if not carpeta:
+            return None
+        from core import fuentes as fu
+        if not fu._secretos('gcp_service_account'):
+            return None
+        cands = [a for a in fu._listar_drive(carpeta)
+                 if 'minuto' in a.nombre.lower() and a.nombre.lower().endswith(('.xlsx', '.xls', '.csv'))]
+        if not cands:
+            return None
+        a = max(cands, key=lambda x: x.modificado)
+        return {'ref': a.ref, 'mime': a.mime, 'modificado': str(a.modificado), 'nombre': a.nombre}
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=2)
+def leer_minuto_a_minuto(ref: str, mime: str, modificado: str, nombre: str):
+    """(datos, columna_fecha_hora) del archivo minuto a minuto. 'modificado' renueva la cache si el archivo cambia."""
+    from core import fuentes as fu
+    raw = fu.contenido('drive', ref, mime, modificado)
+    if nombre.lower().endswith('.csv'):
+        d = pd.read_csv(io.BytesIO(raw))
+    else:
+        try:
+            d = pd.read_excel(io.BytesIO(raw), engine='calamine')   # mucho mas rapido que openpyxl
+        except Exception:
+            d = pd.read_excel(io.BytesIO(raw))
+    claves = ('fecha_hora', 'timestamp', 'datetime', 'date_time', 'fecha hora')
+    col = (next((c for c in d.columns if any(k in str(c).lower() for k in claves)), None)
+           or next((c for c in d.columns if ('fecha' in str(c).lower() or 'date' in str(c).lower())
+                    and 'export' not in str(c).lower()), None)
+           or d.columns[0])
+    d[col] = pd.to_datetime(d[col], errors='coerce')
+    return d.dropna(subset=[col]).sort_values(col).reset_index(drop=True), col
