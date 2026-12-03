@@ -149,6 +149,22 @@ def _listar_drive(carpeta_id: str) -> list:
             return archivos
 
 
+def _listar_drive_todo(carpeta_id: str, ruta: str = '', nivel: int = 0) -> list:
+    """Carpeta semanal con sus subcarpetas (cliente / lote / ...). Las subcarpetas de primer nivel se conservan como
+    enlaces y cada archivo se nombra con su ruta, ej. 'Dincer / 9900318984 / IMG_2995.JPG'."""
+    salida = []
+    for a in _listar_drive(carpeta_id):
+        if a.tipo == 'carpeta':
+            if nivel == 0:
+                salida.append(a)
+            if nivel < 5:
+                salida += _listar_drive_todo(a.ref, f'{ruta}{a.nombre.strip()} / ', nivel + 1)
+        else:
+            a.nombre = ruta + a.nombre
+            salida.append(a)
+    return salida
+
+
 # ------------------------------------------------------------------ GitHub (carga desde el portal)
 GH_API = 'https://api.github.com'
 
@@ -244,7 +260,7 @@ def semanas(clave: str) -> tuple:
             sueltos = [a for a in hijos if a.tipo != 'carpeta']
             for c in [a for a in hijos if a.tipo == 'carpeta']:
                 carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'drive',
-                                        c.link, _listar_drive(c.ref)))
+                                        c.link, _listar_drive_todo(c.ref) if clave == 'cajas' else _listar_drive(c.ref)))
             for a in sueltos:   # archivo suelto en la carpeta madre (ej. F-052_Inspeccion_BPA_2026-11-23.xlsx): una semana por archivo
                 carpetas.append(Carpeta(a.nombre, semana_desde_texto(a.nombre) or a.modificado.date(), 'drive', a.link, [a]))
             return _ordenar(carpetas), 'drive', ''
