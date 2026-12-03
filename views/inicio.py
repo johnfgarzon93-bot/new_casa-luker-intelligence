@@ -44,21 +44,69 @@ def _num(v, dec):
     return s.replace(',', 'X').replace('.', ',').replace('X', '.') if tr('es', 'en') == 'es' else s
 
 
+_CSS_FX = '''<style>
+.lk-fx-t{margin:12px 0 4px;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:#9fb6c9!important}
+.lk-fx{display:flex;align-items:baseline;gap:8px;padding:6px 0;border-top:1px solid rgba(255,255,255,.07);font-size:.8rem}
+.lk-fx span{color:#9fb6c9!important;min-width:60px;font-weight:700}
+.lk-fx b{color:#fff!important;font-size:.95rem}.lk-fx b small{color:#9fb6c9!important;font-weight:400;font-size:.7rem}
+.lk-fx em{margin-left:auto;font-style:normal;font-size:.76rem;white-space:nowrap}
+.lk-fx-s{font-size:.64rem;color:#7f98ad!important;margin-top:4px}
+</style>'''
+
+
+def _var(serie):
+    """(ultimo valor, variacion % frente al dato anterior) o (None, None)."""
+    s = serie.dropna()
+    if len(s) < 2:
+        return None, None
+    v, ant = float(s.iloc[-1]), float(s.iloc[-2])
+    return v, (v / ant - 1) * 100
+
+
+def _fila_fx(par, v, c, dec, unidad):
+    clase = 'lk-ok' if c >= 0 else 'lk-high'
+    return (f'<div class="lk-fx"><span>{par}</span><b>{_num(v, dec)} <small>{unidad}</small></b>'
+            f'<em class="{clase}">{"▲" if c >= 0 else "▼"} {"+" if c >= 0 else ""}{_num(c, 2)}%</em></div>')
+
+
 def mini_estrategia():
-    try:
-        cc, fx = mk.futuro('CC=F'), mk.trm()
-    except Exception:
-        return ''
     partes = []
+    try:
+        cc = mk.futuro('CC=F')
+    except Exception:
+        cc = None
     if cc is not None and len(cc) > 1:
         v, ant = cc.close.iloc[-1], cc.close.iloc[-2]
         c = (v / ant - 1) * 100
         clase = 'lk-ok' if c >= 0 else 'lk-high'
         partes.append(f'{tr("Cacao ICE NY", "Cocoa ICE NY")}<br><b class="{clase}">{_num(v, 0)} USD/t</b> '
                       f'&nbsp;{"▲" if c >= 0 else "▼"} {"+" if c >= 0 else ""}{_num(c, 2)}%')
-    if fx is not None and not fx.empty:
-        partes.append(f'TRM: {_num(fx.TRM.iloc[-1], 2)} COP/USD')
-    return f'<div class="lk-mini">{"<br>".join(partes)}</div>' if partes else ''
+    # Divisas del dia: libra, dolar y peso colombiano (BCE + TRM)
+    try:
+        fx = mk.divisas_bce()
+        gbp = _var(fx.GBPUSD) if fx is not None and not fx.empty else (None, None)
+    except Exception:
+        gbp = (None, None)
+    try:
+        t = mk.trm()
+        cop = _var(t.TRM) if t is not None and not t.empty else (None, None)
+    except Exception:
+        cop = (None, None)
+    filas = []
+    if gbp[0] is not None:
+        filas.append(_fila_fx('GBP/USD', gbp[0], gbp[1], 4, 'USD'))
+    if cop[0] is not None:
+        filas.append(_fila_fx('USD/COP', cop[0], cop[1], 0, 'COP'))
+    if gbp[0] is not None and cop[0] is not None:
+        gc_c = ((1 + gbp[1] / 100) * (1 + cop[1] / 100) - 1) * 100
+        filas.append(_fila_fx('GBP/COP', gbp[0] * cop[0], gc_c, 0, 'COP'))
+    html_fx = ''
+    if filas:
+        html_fx = (f'<div class="lk-fx-t">{tr("Divisas del día", "FX today")}</div>' + ''.join(filas)
+                   + f'<div class="lk-fx-s">{tr("Fuente: BCE (Frankfurter) y TRM Colombia · variación frente al dato anterior", "Source: ECB (Frankfurter) and Colombian TRM · change vs previous value")}</div>')
+    if not partes and not html_fx:
+        return ''
+    return _CSS_FX + f'<div class="lk-mini">{"<br>".join(partes)}{html_fx}</div>'
 
 
 with st.container(key='home_areas'):
