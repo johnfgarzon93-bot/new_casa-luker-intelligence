@@ -337,7 +337,7 @@ def vista_cajas():
     if vids:
         st.markdown(tr(f'#### 🎬 Videos ({len(vids)})', f'#### 🎬 Videos ({len(vids)})'))
         for a in vids:
-            if a.tamano < 25e6:
+            if a.origen != 'drive' and a.tamano < 25e6:   # los videos de Drive se abren con su link (no se descargan al cargar la página)
                 try:
                     st.video(fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)))
                 except Exception:
