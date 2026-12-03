@@ -54,9 +54,16 @@ if _aviso:
  st.warning(_aviso)
 first_day = base.date.min().date()
 last_day = base.date.max().date()
-with st.expander(tr('⚙ Filtros y carga de datos', '⚙ Filters & data upload'),expanded=False):
+with st.expander(tr('⚙ Filtros', '⚙ Filters'),expanded=False):
  a,b,c=st.columns([2,1,1])
- uploaded=a.file_uploader(tr('Cargar datos del sensor (CSV / Excel)', 'Upload sensor data (CSV / Excel)'),type=['csv','xlsx'],key='temp_upload')
+ uploaded=None   # los datos llegan desde la carpeta Temperatura de Drive
+ try:
+  _id_temp=str(st.secrets.get('drive', {}).get('temperatura_folder_id', '')).strip()
+ except Exception:
+  _id_temp=''
+ if _id_temp:
+  a.markdown(tr(f'➕ Para actualizar, sube el CSV a la [carpeta Temperatura en Drive](https://drive.google.com/drive/folders/{_id_temp}).',
+                f'➕ To update, upload the CSV to the [Temperature folder in Drive](https://drive.google.com/drive/folders/{_id_temp}).'))
  start=b.date_input(tr('Desde', 'From'),value=first_day,min_value=first_day,max_value=last_day,key='temp_desde')
  end=c.date_input(tr('Hasta', 'To'),value=last_day,min_value=first_day,max_value=last_day,key='temp_hasta')
  st.caption(tr('Clima: centro de Londres · Las condiciones exteriores se muestran solo como referencia.', 'Weather: Central London · Outdoor conditions are shown for comparison only.'))
