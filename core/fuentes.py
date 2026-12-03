@@ -53,6 +53,7 @@ class Archivo:
     link: str = ''
     mime: str = ''
     sha: str = ''
+    miniatura: str = ''   # thumbnailLink de Drive (imagen liviana)
 
 
 @dataclass
@@ -138,11 +139,11 @@ def _listar_drive(carpeta_id: str) -> list:
     archivos, pagina = [], None
     while True:
         j = _api('files', q=f"'{carpeta_id}' in parents and trashed=false", pageSize=1000, pageToken=pagina,
-                 fields='nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink)',
+                 fields='nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,thumbnailLink)',
                  supportsAllDrives='true', includeItemsFromAllDrives='true', orderBy='name').json()
         for f in j.get('files', []):
             archivos.append(Archivo(nombre=f['name'], tipo=_tipo(f['name'], f['mimeType']), origen='drive', ref=f['id'],
-                                    tamano=int(f.get('size') or 0), mime=f['mimeType'], link=f.get('webViewLink', ''),
+                                    tamano=int(f.get('size') or 0), mime=f['mimeType'], link=f.get('webViewLink', ''), miniatura=f.get('thumbnailLink', ''),
                                     modificado=datetime.fromisoformat(f['modifiedTime'].replace('Z', '+00:00'))))
         pagina = j.get('nextPageToken')
         if not pagina:
@@ -150,18 +151,20 @@ def _listar_drive(carpeta_id: str) -> list:
 
 
 def _listar_drive_todo(carpeta_id: str, ruta: str = '', nivel: int = 0) -> list:
-    """Carpeta semanal con sus subcarpetas (cliente / lote / ...). Las subcarpetas de primer nivel se conservan como
-    enlaces y cada archivo se nombra con su ruta, ej. 'Dincer / 9900318984 / IMG_2995.JPG'."""
-    salida = []
-    for a in _listar_drive(carpeta_id):
-        if a.tipo == 'carpeta':
-            if nivel == 0:
-                salida.append(a)
-            if nivel < 5:
-                salida += _listar_drive_todo(a.ref, f'{ruta}{a.nombre.strip()} / ', nivel + 1)
-        else:
+    """Carpeta semanal con sus subcarpetas (cliente / lote / ...), leidas en paralelo. Las subcarpetas de primer nivel
+    se conservan como enlaces y cada archivo se nombra con su ruta, ej. 'Dincer / 9900318984 / IMG_2995.JPG'."""
+    from concurrent.futures import ThreadPoolExecutor
+    hijos = _listar_drive(carpeta_id)
+    salida = [a for a in hijos if a.tipo == 'carpeta' and nivel == 0]
+    for a in hijos:
+        if a.tipo != 'carpeta':
             a.nombre = ruta + a.nombre
             salida.append(a)
+    subs = [a for a in hijos if a.tipo == 'carpeta'] if nivel < 5 else []
+    if subs:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            for r in ex.map(lambda s: _listar_drive_todo(s.ref, f'{ruta}{s.nombre.strip()} / ', nivel + 1), subs):
+                salida += r
     return salida
 
 
@@ -232,6 +235,26 @@ def limpiar_cache():
     contenido.clear()
 
 
+# ------------------------------------------------------------------ miniaturas (fotos livianas para la galeria)
+def _bajar_miniatura(url: str, tam: int) -> bytes:
+    if not url:
+        return b''
+    try:
+        r = requests.get(re.sub(r'=s\d+$', f'=s{tam}', url), headers={'Authorization': f'Bearer {_token()}'}, timeout=20)
+        return r.content if r.ok and r.headers.get('content-type', '').startswith('image') else b''
+    except Exception:
+        return b''
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=300)
+def miniaturas(pares: tuple, tam: int = 480) -> dict:
+    """pares = ((id, thumbnailLink), ...) -> {id: bytes}. Se bajan en paralelo (~30 KB cada una en vez de ~4 MB)."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        datos = list(ex.map(lambda p: _bajar_miniatura(p[1], tam), pares))
+    return {ref: dat for (ref, _), dat in zip(pares, datos)}
+
+
 # ------------------------------------------------------------------ repositorio (respaldo)
 def _listar_repo(ruta: Path) -> list:
     if not ruta.is_dir():
@@ -247,7 +270,7 @@ def _listar_repo(ruta: Path) -> list:
 
 
 # ------------------------------------------------------------------ API publica
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)
 def semanas(clave: str) -> tuple:
     """Carpetas semanales de 'cajas' o 'bpa', de la mas reciente a la mas antigua.
     Devuelve (lista de Carpeta, origen, mensaje de error o '')."""
@@ -258,9 +281,13 @@ def semanas(clave: str) -> tuple:
             hijos = _listar_drive(madre)
             carpetas = []
             sueltos = [a for a in hijos if a.tipo != 'carpeta']
-            for c in [a for a in hijos if a.tipo == 'carpeta']:
-                carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'drive',
-                                        c.link, _listar_drive_todo(c.ref) if clave == 'cajas' else _listar_drive(c.ref)))
+            from concurrent.futures import ThreadPoolExecutor
+            subs = [a for a in hijos if a.tipo == 'carpeta']
+            listar = _listar_drive_todo if clave == 'cajas' else _listar_drive
+            with ThreadPoolExecutor(max_workers=8) as ex:   # todas las semanas a la vez
+                contenidos = list(ex.map(lambda c: listar(c.ref), subs))
+            for c, arch in zip(subs, contenidos):
+                carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'drive', c.link, arch))
             for a in sueltos:   # archivo suelto en la carpeta madre (ej. F-052_Inspeccion_BPA_2026-11-23.xlsx): una semana por archivo
                 carpetas.append(Carpeta(a.nombre, semana_desde_texto(a.nombre) or a.modificado.date(), 'drive', a.link, [a]))
             return _ordenar(carpetas), 'drive', ''
