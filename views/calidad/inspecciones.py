@@ -1,4 +1,5 @@
 """Calidad / Inspecciones: 📦 Inspección cajas (biblioteca semanal) y 🏭 Inspección BPA bodega (informe automatico F-052)."""
+import base64
 import html
 import io
 import re
@@ -324,15 +325,56 @@ def vista_cajas():
 
     imgs = por_tipo.get('imagen', [])
     if imgs:
+        st.markdown('''<style>
+.lk-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px;margin:6px 0 16px}
+.lk-ph{position:relative;display:block;border-radius:14px;overflow:hidden;aspect-ratio:4/3;background:#13273d;
+border:1px solid #2d4a62;box-shadow:0 6px 18px rgba(0,0,0,.28);transition:border-color .25s,transform .25s}
+.lk-ph img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s ease,filter .4s}
+.lk-ph:hover{border-color:#59dfd0;transform:translateY(-2px)}
+.lk-ph:hover img{transform:scale(1.08);filter:brightness(1.1)}
+.lk-cap{position:absolute;left:0;right:0;bottom:0;padding:26px 10px 8px;display:flex;flex-direction:column;gap:1px;
+background:linear-gradient(transparent,rgba(6,16,28,.94))}
+.lk-cap b{color:#fff!important;font-size:.76rem;font-weight:700}
+.lk-cap span{color:#9fb6c9!important;font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk-noimg{display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem;opacity:.5}
+</style>''', unsafe_allow_html=True)
+        # fotos agrupadas por su carpeta (dia / lote) para no cargar todo de una vez
+        grupos = {}
+        for a in imgs:
+            g = a.nombre.rsplit(' / ', 1)[0] if ' / ' in a.nombre else tr('General', 'General')
+            grupos.setdefault(g, []).append(a)
         st.markdown(tr(f'#### 🖼️ Fotos ({len(imgs)})', f'#### 🖼️ Photos ({len(imgs)})'))
-        mostrar = imgs if st.toggle(tr('Ver todas', 'Show all'), key='cajas_todas') else imgs[:8]
-        cols = st.columns(4, gap='small')
-        for i, a in enumerate(mostrar):
-            with cols[i % 4]:
+        opciones = ['__todas__'] + list(grupos)
+        sel_g = st.selectbox(tr('Carpeta', 'Folder'), opciones, key=f'cajas_grupo_{sem}',
+                             format_func=lambda k: tr(f'📂 Todas las carpetas ({len(imgs)} fotos)', f'📂 All folders ({len(imgs)} photos)')
+                             if k == '__todas__' else f'📁 {k}  ·  {len(grupos[k])}')
+        lista = imgs if sel_g == '__todas__' else grupos[sel_g]
+        clave_n = f'cajas_n_{sem}_{sel_g}'
+        n_ver = st.session_state.get(clave_n, 24)
+        mostrar = lista[:n_ver]
+        minis = fu.miniaturas(tuple((a.ref, a.miniatura) for a in mostrar if a.origen == 'drive' and a.miniatura))
+        tarjetas = []
+        for a in mostrar:
+            datos = minis.get(a.ref, b'')
+            if not datos and a.origen != 'drive':
                 try:
-                    st.image(fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)), caption=a.nombre, use_container_width=True)
+                    datos = fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado))
                 except Exception:
-                    st.caption(f'🖼️ {a.nombre}')
+                    datos = b''
+            partes = a.nombre.split(' / ')
+            titulo, ruta = partes[-1], ' / '.join(partes[:-1])
+            img = (f'<img src="data:image/jpeg;base64,{base64.b64encode(datos).decode()}" loading="lazy">' if datos
+                   else '<div class="lk-noimg">🖼️</div>')
+            tarjetas.append(f'<a class="lk-ph" href="{html.escape(a.link or "#")}" target="_blank" title="{html.escape(a.nombre)}">{img}'
+                            f'<div class="lk-cap"><b>{html.escape(titulo)}</b><span>{html.escape(ruta)}</span></div></a>')
+        st.markdown(f'<div class="lk-gal">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
+        st.caption(tr(f'Mostrando {len(mostrar)} de {len(lista)} · haz clic en una foto para abrirla en tamaño original.',
+                      f'Showing {len(mostrar)} of {len(lista)} · click a photo to open it at full size.'))
+        if len(lista) > n_ver:
+            if st.button(tr(f'Ver más fotos ({len(lista) - n_ver} restantes)', f'Show more photos ({len(lista) - n_ver} left)'),
+                         key=f'cajas_mas_{sem}_{sel_g}'):
+                st.session_state[clave_n] = n_ver + 24
+                st.rerun()
     vids = por_tipo.get('video', [])
     if vids:
         st.markdown(tr(f'#### 🎬 Videos ({len(vids)})', f'#### 🎬 Videos ({len(vids)})'))
@@ -352,7 +394,7 @@ def vista_cajas():
             enlace = f'<a href="{a.link}" target="_blank">{a.nombre}</a>' if a.link else f'<b>{a.nombre}</b>'
             f1.markdown(f'<div class="lk-file">{ICONO.get(a.tipo, "📎")} {enlace}<small>{tamano(a.tamano)}</small></div>',
                         unsafe_allow_html=True)
-            if a.tipo != 'carpeta' and (a.origen == 'repo' or a.tamano < 25e6):
+            if a.tipo != 'carpeta' and a.origen != 'drive' and (a.origen == 'repo' or a.tamano < 25e6):   # Drive: se abre con su link
                 try:
                     f2.download_button('⬇', fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)), file_name=a.nombre,
                                        key=f'dl_{a.ref}', use_container_width=True)
