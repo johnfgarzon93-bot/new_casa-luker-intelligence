@@ -261,6 +261,29 @@ h3{font-size:1.05rem!important}
  .lk-area-desc{min-height:0}
  .lk-soon{padding:22px 18px}
 }
+/* ===== Ajustes generales para celular y tablet (se aplican a todas las paginas) ===== */
+/* textos largos: que bajen de linea en vez de salirse o cortarse */
+.lk-card,.lk-note,.lk-mini,[data-testid="stMarkdownContainer"] p,[data-testid="stMarkdownContainer"] li{overflow-wrap:break-word;word-break:normal}
+[data-testid="stMetricLabel"] p,[data-testid="stMetricLabel"] div{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+[data-testid="stMetricDelta"]{flex-wrap:wrap}
+[role="radiogroup"]{flex-wrap:wrap!important;row-gap:.45rem}
+[data-testid="stTabs"] [role="tablist"]{overflow-x:auto;scrollbar-width:thin}
+/* tablet: filas de 3 o mas columnas pasan a 2 por fila */
+@media(min-width:641px) and (max-width:1024px){
+ [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3)){flex-wrap:wrap!important;row-gap:.8rem}
+ [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(3))>[data-testid="stColumn"]{flex:1 1 calc(50% - 1rem)!important;min-width:calc(50% - 1rem)!important;width:calc(50% - 1rem)!important}
+}
+/* celular: cada columna ocupa el ancho completo (salvo bloques que ya definen su propia grilla, como los KPIs) */
+@media(max-width:640px){
+ [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;row-gap:.7rem}
+ [data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{flex:1 1 100%!important;min-width:100%!important;width:100%!important}
+ h1{font-size:1.65rem!important;line-height:1.2!important}
+ h2{font-size:1.3rem!important;line-height:1.25!important}
+ h3{font-size:1.1rem!important;line-height:1.3!important}
+ [data-testid="stMarkdownContainer"] p{font-size:.92rem}
+ .stButton button,.stDownloadButton button,.stLinkButton a{white-space:normal!important;min-height:2.6rem}
+ [data-testid="stPlotlyChart"]{overflow:hidden}
+}
 </style>'''
 
 
