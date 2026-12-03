@@ -502,22 +502,33 @@ def _bloque_trial(trial, lang, n, link):
         col = ROJO if p.get('nc') else (NARANJA if p.get('blooming') else VERDE)
         res = (T(lang, 'No conforme', 'Non-conforming') if p.get('nc') else
                _txt_bloom(p, lang) if p.get('blooming') else T(lang, '0 % blooming', '0% blooming'))
-        fotos = [m for m, _ in (p.get('miniaturas') or [])][:3]
+        fotos = [m for m, _ in (p.get('miniaturas') or []) if m][:6]
         fw = (w - 8 * mm) / 3
         tf = ''
         if fotos:
-            tf = Table([[_celda_foto(f, fw - 2 * mm, 30 * mm) for f in fotos] + [''] * (3 - len(fotos))], colWidths=[fw] * 3)
+            filas = [fotos[i:i + 3] for i in range(0, len(fotos), 3)]
+            tf = Table([[_celda_foto(f, fw - 2 * mm, 30 * mm) for f in fila] + [''] * (3 - len(fila)) for fila in filas],
+                       colWidths=[fw] * 3)
             tf.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                                    ('LEFTPADDING', (0, 0), (-1, -1), 1), ('RIGHTPADDING', (0, 0), (-1, -1), 1)]))
-        sub = []
-        if p.get('fotos'):
-            sub.append(T(lang, f'{p["fotos"]} fotos', f'{p["fotos"]} photos'))
-        if p.get('videos'):
-            sub.append(T(lang, f'{p["videos"]} video(s) en Drive', f'{p["videos"]} video(s) in Drive'))
+                                    ('LEFTPADDING', (0, 0), (-1, -1), 1), ('RIGHTPADDING', (0, 0), (-1, -1), 1),
+                                    ('TOPPADDING', (0, 0), (-1, -1), 1.5), ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5)]))
+        f, v = p.get('fotos') or 0, p.get('videos') or 0
+        reg = T(lang, f'{f} foto{"s" if f != 1 else ""} de seguimiento esta semana' if f else 'Seguimiento semanal en Drive',
+                f'{f} follow-up photo{"s" if f != 1 else ""} this week' if f else 'Weekly follow-up in Drive')
+        if v:
+            reg += T(lang, f' y {v} video{"s" if v != 1 else ""} en Drive', f' and {v} video{"s" if v != 1 else ""} in Drive')
+        if p.get('nc'):
+            com = T(lang, '. Quedó marcado como no conforme: revisar el detalle y decidir sobre el pallet.',
+                    '. It was flagged as non-conforming: review the detail and decide on the pallet.')
+        elif p.get('blooming'):
+            com = T(lang, '. Se registró blooming: conviene comparar con las semanas anteriores y revisar la temperatura del chiller.',
+                    '. Blooming was recorded: compare with previous weeks and check the chiller temperature.')
+        else:
+            com = T(lang, '. Sin blooming registrado: el chocolate se mantiene estable en las condiciones actuales de la bodega.',
+                    '. No blooming recorded: the chocolate remains stable under current warehouse conditions.')
         bloque = [Paragraph(f'<b>{_e(p["nombre"])}</b>', _st('tn', fontName='Helvetica-Bold', fontSize=12.5, leading=15, textColor=NAVY)),
                   Paragraph(f'<font color="{_hex(col)}"><b>{_e(res)}</b></font>', _st('tr', fontSize=15, leading=19)),
-                  Paragraph(_e(' · '.join(sub)) if sub else T(lang, 'Sin cambios visibles en la semana.', 'No visible changes this week.'),
-                            S['small'])]
+                  Paragraph(reg + com, S['cell'])]
         if tf:
             bloque += [Spacer(1, 2 * mm), tf]
         celdas.append(bloque)
@@ -541,79 +552,130 @@ def _bloque_trial(trial, lang, n, link):
     return out
 
 
-# ---------------------------------------------------------------- 3. commercial / 4. regular
-def _resumen_lotes(lotes, lang, tipo):
-    nc = [x['lote'] for x in lotes if x.get('nc')]
-    bl = [x['lote'] for x in lotes if x.get('blooming') and not x.get('nc')]
-    n = len(lotes)
+# ---------------------------------------------------------------- 3. commercial / 4. regular (por referencia)
+def _resumen_refs(refs, lang, tipo):
+    nc = [x['lote'] for x in refs if x.get('nc')]
+    bl = [x['lote'] for x in refs if x.get('blooming') and not x.get('nc')]
+    n = len(refs)
     que = {'com': T(lang, 'en la inspección comercial', 'in the commercial inspection'),
            'reg': T(lang, 'en la inspección regular (caja y chocolate)', 'in the regular inspection (box and chocolate)')}[tipo]
-    lotes_txt = T(lang, 'lote' if n == 1 else 'lotes', 'lot' if n == 1 else 'lots')
+    r_txt = T(lang, 'referencia revisada' if n == 1 else 'referencias revisadas', 'reference reviewed' if n == 1 else 'references reviewed')
     if not nc and not bl:
-        return T(lang, f'<b>{n} {lotes_txt}</b> inspeccionados {que}: todos conformes y con <b>0 % blooming</b>.',
-                 f'<b>{n} {lotes_txt}</b> inspected {que}: all conforming with <b>0% blooming</b>.')
+        todas = T(lang, 'todas conformes' if n != 1 else 'conforme', 'all conforming' if n != 1 else 'conforming')
+        return T(lang, f'<b>{n} {r_txt}</b> {que}: {todas} y con <b>0 % blooming</b>. La bodega está conservando bien el producto y el empaque.',
+                 f'<b>{n} {r_txt}</b> {que}: {todas} with <b>0% blooming</b>. The warehouse is keeping product and packaging in good condition.')
     partes = []
     if nc:
         partes.append(T(lang, f'no conforme: {", ".join(nc)}', f'non-conforming: {", ".join(nc)}'))
     if bl:
         partes.append(T(lang, f'con blooming: {", ".join(bl)}', f'with blooming: {", ".join(bl)}'))
-    return T(lang, f'<b>{n} {lotes_txt}</b> inspeccionados {que}; {"; ".join(partes)}.',
-             f'<b>{n} {lotes_txt}</b> inspected {que}; {"; ".join(partes)}.')
+    return T(lang, f'<b>{n} {r_txt}</b> {que}; {"; ".join(partes)}. Estas referencias requieren decisión sobre el producto.',
+             f'<b>{n} {r_txt}</b> {que}; {"; ".join(partes)}. These references need a decision on the product.')
+
+
+def _comentario_ref(x, lang, tipo):
+    """Párrafo corto por referencia, a partir de lo registrado en Drive."""
+    f = x.get('fotos') or 0
+    que = T(lang, 'de caja y chocolate' if tipo == 'reg' else 'de la inspección', 'of box and chocolate' if tipo == 'reg' else 'from the inspection')
+    base = T(lang, f'Se registraron {f} foto{"s" if f != 1 else ""} {que}. ', f'{f} photo{"s" if f != 1 else ""} {que} recorded. ') if f else ''
+    if x.get('nc'):
+        txt = T(lang, 'La referencia quedó marcada como <b>no conforme</b>: conviene revisar el detalle en Drive y definir con Dinçer '
+                      'la disposición del producto.',
+                'The reference was flagged as <b>non-conforming</b>: review the detail in Drive and agree the product disposition with Dinçer.')
+    elif x.get('blooming'):
+        txt = T(lang, f'Se registró <b>{_txt_bloom(x, lang).lower()}</b>: recomendamos separar el producto afectado, verificar la '
+                      'temperatura de almacenamiento y seguir su evolución.',
+                f'<b>{_txt_bloom(x, lang)}</b> was recorded: we recommend segregating the affected product, checking storage '
+                'temperature and monitoring its evolution.')
+    elif tipo == 'reg':
+        txt = T(lang, 'Caja íntegra y chocolate sin blooming según el registro; la referencia se mantiene en condición adecuada.',
+                'Box intact and chocolate free of blooming according to the record; the reference remains in good condition.')
+    else:
+        txt = T(lang, 'Sin blooming ni hallazgos registrados; la referencia está lista para despacho comercial.',
+                'No blooming or findings recorded; the reference is ready for commercial dispatch.')
+    if x.get('videos'):
+        txt += T(lang, f' Incluye {x["videos"]} video{"s" if x["videos"] != 1 else ""}, disponible{"s" if x["videos"] != 1 else ""} en Drive.',
+                 f' Includes {x["videos"]} video{"s" if x["videos"] != 1 else ""}, available in Drive.')
+    return base + txt
 
 
 def _mas_en_drive(total, mostrados, lang):
     if total <= mostrados:
         return []
-    return [Paragraph(T(lang, f'Se muestran {mostrados} de {total} lotes; el resto está en Drive.',
-                          f'Showing {mostrados} of {total} lots; the rest are in Drive.'), S['small'])]
+    return [Paragraph(T(lang, f'Se muestran {mostrados} de {total} referencias; el resto está en Drive.',
+                          f'Showing {mostrados} of {total} references; the rest are in Drive.'), S['small'])]
 
 
-def _destacar(lotes, k):
-    """Primero los lotes con hallazgo, luego el resto (orden original)."""
-    return sorted(lotes, key=lambda x: (not x.get('nc'), not x.get('blooming')))[:k]
+def _destacar(refs, k):
+    """Primero las referencias con hallazgo, luego el resto (orden original)."""
+    return sorted(refs, key=lambda x: (not x.get('nc'), not x.get('blooming')))[:k]
 
 
-def _bloque_comercial(lotes, lang, n, link):
-    out = _seccion(n, T(lang, 'Commercial Inspection', 'Commercial Inspection'))
-    out.append(Paragraph(_resumen_lotes(lotes, lang, 'com'), S['pj']))
-    out.append(Spacer(1, 2.5 * mm))
-    sel = _destacar(lotes, 4)
+def _bloque_refs(refs, lang, n, link, tipo):
+    titulo = T(lang, 'Inspección comercial (Commercial Inspection)', 'Commercial Inspection') if tipo == 'com' else \
+        T(lang, 'Inspección regular (Regular Inspection)', 'Regular Inspection')
+    out = _seccion(n, titulo)
+    out += [Paragraph(_resumen_refs(refs, lang, tipo), S['pj']), Spacer(1, 3 * mm)]
+    sel = _destacar(refs, 4)
     w = UTIL / 4
-    fila_img = [_celda_foto(x.get('miniatura'), w - 4 * mm, 36 * mm) for x in sel]
-    fila_txt = [Paragraph(f'<b>{_e(x["lote"])}</b><br/>{_chip_lote(x, lang)}', S['cap']) for x in sel]
-    fila_img += [''] * (4 - len(sel))
-    fila_txt += [''] * (4 - len(sel))
-    t = Table([fila_img, fila_txt], colWidths=[w] * 4)
-    t.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                           ('TOPPADDING', (0, 0), (-1, -1), 2), ('BOTTOMPADDING', (0, 0), (-1, -1), 2)]))
-    out += [t] + _mas_en_drive(len(lotes), len(sel), lang) + _ver_drive(link, lang, T(lang, 'la inspección completa', 'the full inspection'))
-    return out
-
-
-def _bloque_regular(lotes, lang, n, link):
-    out = _seccion(n, T(lang, 'Regular Inspection', 'Regular Inspection'))
-    out.append(Paragraph(_resumen_lotes(lotes, lang, 'reg'), S['pj']))
-    out.append(Spacer(1, 2.5 * mm))
-    sel = _destacar(lotes, 4)
-    w = UTIL / 2
-    fw = (w - 6 * mm) / 2
-    celdas = []
     for x in sel:
-        caja, choc = (x.get('par') or (None, None))
-        par = Table([[_celda_foto(caja, fw - 2 * mm, 34 * mm), _celda_foto(choc, fw - 2 * mm, 34 * mm)],
-                     [Paragraph(T(lang, 'Caja', 'Box'), S['cap']), Paragraph('Chocolate', S['cap'])]], colWidths=[fw, fw])
-        par.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                                 ('LEFTPADDING', (0, 0), (-1, -1), 1), ('RIGHTPADDING', (0, 0), (-1, -1), 1),
-                                 ('TOPPADDING', (0, 0), (-1, -1), 1), ('BOTTOMPADDING', (0, 0), (-1, -1), 1)]))
-        celdas.append([Paragraph(f'<b>{_e(x["lote"])}</b> &nbsp;{_chip_lote(x, lang)}', S['cell']), Spacer(1, 1.5 * mm), par])
-    filas = [celdas[i:i + 2] + [''] * (2 - len(celdas[i:i + 2])) for i in range(0, len(celdas), 2)]
-    t = Table(filas, colWidths=[w, w])
-    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BACKGROUND', (0, 0), (-1, -1), GRIS_CLARO),
-                           ('INNERGRID', (0, 0), (-1, -1), 4, colors.white), ('BOX', (0, 0), (-1, -1), 4, colors.white),
-                           ('LEFTPADDING', (0, 0), (-1, -1), 6), ('TOPPADDING', (0, 0), (-1, -1), 5),
-                           ('BOTTOMPADDING', (0, 0), (-1, -1), 5)]))
-    out += [t] + _mas_en_drive(len(lotes), len(sel), lang) + _ver_drive(link, lang, T(lang, 'todas las cajas', 'all boxes'))
+        fotos = [f for f in (x.get('fotos_sel') or []) if f[0]][:4]
+        nombre = (T(lang, 'Referencias de la semana', 'References of the week') if x['lote'] == 'General'
+                  else f'{T(lang, "Referencia", "Reference")} {_e(x["lote"])}')
+        cab = Paragraph(f'<b>{nombre}</b> &nbsp;{_chip_lote(x, lang)}', S['p'])
+        bloque = [cab, Spacer(1, 1 * mm), Paragraph(_comentario_ref(x, lang, tipo), S['cell'])]
+        if fotos:
+            fila_i = [_celda_foto(f, w - 3 * mm, 38 * mm) for f, _ in fotos] + [''] * (4 - len(fotos))
+            rol = {'caja': T(lang, 'Caja', 'Box'), 'chocolate': 'Chocolate'}
+            fila_c = [Paragraph(_e(rol.get(c, '')), S['cap']) for _, c in fotos] + [''] * (4 - len(fotos))
+            t = Table([fila_i, fila_c], colWidths=[w] * 4)
+            t.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                                   ('TOPPADDING', (0, 0), (-1, -1), 1.5), ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5)]))
+            bloque += [Spacer(1, 1.5 * mm), t]
+        caja = Table([[bloque]], colWidths=[UTIL])
+        caja.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), GRIS_CLARO), ('LEFTPADDING', (0, 0), (-1, -1), 7),
+                                  ('RIGHTPADDING', (0, 0), (-1, -1), 7), ('TOPPADDING', (0, 0), (-1, -1), 6),
+                                  ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                                  ('LINEBEFORE', (0, 0), (0, -1), 3, ROJO if x.get('nc') else NARANJA if x.get('blooming') else VERDE)]))
+        out += [KeepTogether([caja]), Spacer(1, 3 * mm)]
+    out += _mas_en_drive(len(refs), len(sel), lang)
+    out += _ver_drive(link, lang, T(lang, 'todas las fotos', 'all photos'))
     return out
+
+
+# ---------------------------------------------------------------- traducción (informe en inglés)
+_TRAD = {}
+
+
+def _traducir_uno(t):
+    import requests
+    try:
+        r = requests.get('https://translate.googleapis.com/translate_a/single',
+                         params={'client': 'gtx', 'sl': 'es', 'tl': 'en', 'dt': 't', 'q': t}, timeout=10)
+        j = r.json()
+        out = ''.join(p[0] for p in j[0] if p and p[0])
+        if out.strip():
+            return out
+    except Exception:
+        pass
+    try:
+        r = requests.get('https://api.mymemory.translated.net/get', params={'q': t[:480], 'langpair': 'es|en'}, timeout=10)
+        out = r.json()['responseData']['translatedText']
+        return out if out and 'MYMEMORY WARNING' not in out.upper() else None
+    except Exception:
+        return None
+
+
+def traducir(textos):
+    """Traduce textos del Excel (español) al inglés; si no hay servicio, deja el original."""
+    from concurrent.futures import ThreadPoolExecutor
+    pend = sorted({t for t in textos if t and t.strip() and t not in _TRAD})
+    if pend:
+        with ThreadPoolExecutor(8) as ex:
+            for t, res in zip(pend, ex.map(_traducir_uno, pend)):
+                if res:
+                    _TRAD[t] = res
+    return {t: _TRAD.get(t, t) for t in textos}
 
 
 # ---------------------------------------------------------------- 5. BPA
@@ -631,6 +693,11 @@ def _bpa_partes(b, lang, hoy):
     tendencia, ultimo, _ = bpa.historial(b.get('anteriores') or [b])
     rec = dict(zip(ultimo.fila, ultimo.semanas_con_nc)) if not ultimo.empty else {}
     nc['semanas'] = [int(rec.get(f, 1)) for f in nc.fila]
+    if lang == 'en' and not nc.empty:
+        campos = [c for c in ('titulo', 'causa', 'accion', 'responsable', 'observacion', 'criterio') if c in nc.columns]
+        tr = traducir([x for c in campos for x in nc[c] if isinstance(x, str)])
+        for c in campos:
+            nc[c] = [tr.get(x, x) if isinstance(x, str) else x for x in nc[c]]
     return r, prog, nc, tendencia
 
 
@@ -638,7 +705,7 @@ def _bloque_bpa(b, lang, hoy, n):
     r, prog, nc, tendencia = _bpa_partes(b, lang, hoy)
     aplicables = r['criterios'] - r['no_aplica']
     vencidos = int((nc.estado_calc == 'Vencido').sum()) if not nc.empty else 0
-    out = _seccion(n, T(lang, 'BPA · Autoinspección de bodega (F-052)', 'GMP · Warehouse self-inspection (F-052)'))
+    out = _seccion(n, T(lang, 'BPA (Buenas Prácticas) · Autoinspección de bodega (F-052)', 'GMP (Good Manufacturing Practices) · Warehouse self-inspection (F-052)'))
     out += _kpis([
         (_pct(r['conformidad_simple'], lang), T(lang, 'Conformidad', 'Conformity'), _color_pct(r['conformidad_simple'])),
         (f'{r["conforme"]}/{aplicables}', T(lang, 'Criterios conformes', 'Compliant criteria'), VERDE),
@@ -693,21 +760,56 @@ def _bloque_bpa(b, lang, hoy, n):
 
 
 # ---------------------------------------------------------------- 6. soportes
-def _bloque_soportes(sp, lang, n, link):
-    out = _seccion(n, T(lang, 'Soportes', 'Supporting documents'))
+def _bloque_soportes(sp, b, lang, hoy, n, link):
+    out = _seccion(n, T(lang, 'Soportes', 'Supporting evidence'))
+    sp = sp or {}
     partes = []
-    if sp['docs']:
-        partes.append(T(lang, f'Esta semana hay <b>{sp["docs"]} soporte{"s" if sp["docs"] != 1 else ""}</b>',
-                        f'This week there {"are" if sp["docs"] != 1 else "is"} <b>{sp["docs"]} supporting document{"s" if sp["docs"] != 1 else ""}</b>')
+    if sp.get('docs'):
+        k = sp['docs']
+        partes.append(T(lang, f'Esta semana hay <b>{k} soporte{"s" if k != 1 else ""}</b> cargado{"s" if k != 1 else ""} en Drive',
+                        f'This week there {"are" if k != 1 else "is"} <b>{k} supporting file{"s" if k != 1 else ""}</b> in Drive')
                       + (f' ({_e(", ".join(_corto(x, 45) for x in sp["nombres"][:4]))}{"…" if len(sp["nombres"]) > 4 else ""})'
-                         if sp['nombres'] else '') + '.')
-    if sp['videos']:
-        partes.append(T(lang, f'<b>{sp["videos"]} video{"s" if sp["videos"] != 1 else ""}</b>: el video se verá en Drive.' if sp['videos'] == 1
-                        else f'<b>{sp["videos"]} videos</b>: los videos se ven en Drive.',
-                        f'<b>{sp["videos"]} video{"s" if sp["videos"] != 1 else ""}</b>: '
-                        + ('the video can be viewed in Drive.' if sp['videos'] == 1 else 'the videos can be viewed in Drive.')))
-    out.append(Paragraph(' '.join(partes), S['pj']))
-    out += _ver_drive(link, lang, T(lang, 'los soportes', 'the supporting documents'))
+                         if sp.get('nombres') else '') + '.')
+    if sp.get('videos'):
+        v = sp['videos']
+        partes.append(T(lang, f'<b>{v} video{"s" if v != 1 else ""}</b>: ' + ('el video se ve en Drive.' if v == 1 else 'los videos se ven en Drive.'),
+                        f'<b>{v} video{"s" if v != 1 else ""}</b>: ' + ('the video can be viewed in Drive.' if v == 1 else 'the videos can be viewed in Drive.')))
+    if partes:
+        out.append(Paragraph(' '.join(partes), S['pj']))
+    fotos = [(m, c) for m, c in (sp.get('miniaturas') or []) if m][:8]
+    if fotos:
+        out += [Spacer(1, 2 * mm)] + _galeria([(m, _corto(c, 30)) for m, c in fotos], por_fila=4, alto=34 * mm)
+    if b:
+        r, prog, nc, _ = _bpa_partes(b, lang, hoy)
+        abiertos = nc[nc.estado_calc != 'Cerrado'] if not nc.empty else nc
+        out.append(Paragraph(T(lang, 'Resumen BPA (Buenas Prácticas) para seguimiento', 'GMP (Good Manufacturing Practices) follow-up summary'), S['h3']))
+        if abiertos.empty:
+            out.append(Paragraph(T(lang, 'No hay puntos abiertos: la bodega cumple los criterios evaluados.',
+                                     'There are no open points: the warehouse meets the assessed criteria.'), S['pj']))
+        else:
+            venc = int((abiertos.estado_calc == 'Vencido').sum())
+            fechas = abiertos.fecha_compromiso.dropna()
+            ini, fin = (min(fechas), max(fechas)) if len(fechas) else (None, None)
+            txt = T(lang, f'Quedan <b>{len(abiertos)} puntos abiertos</b> con compromisos entre el {_fecha(ini, lang)} y el {_fecha(fin, lang)}'
+                          f'{f"; <b>{venc} ya vencidos</b>" if venc else ""}. Cada soporte enviado por Dinçer (registro, orden de trabajo '
+                          'o foto antes/después) permite cerrar el punto en la próxima autoinspección.',
+                    f'There are <b>{len(abiertos)} open points</b> with commitments between {_fecha(ini, lang)} and {_fecha(fin, lang)}'
+                    f'{f"; <b>{venc} already overdue</b>" if venc else ""}. Each piece of evidence sent by Dinçer (record, work order '
+                    'or before/after photo) allows the point to be closed at the next self-inspection.')
+            out.append(Paragraph(txt, S['pj']))
+            out.append(Spacer(1, 2 * mm))
+            filas = []
+            col = abiertos.frente.fillna('otros') if 'frente' in abiertos.columns else pd.Series(['otros'] * len(abiertos), index=abiertos.index)
+            for clave, g in sorted(abiertos.groupby(col), key=lambda z: -len(z[1])):
+                nombre = _FRENTE_TXT.get(clave, _FRENTE_TXT['otros'])
+                fch = g.fecha_compromiso.dropna()
+                resp = sorted({_corto(x, 40) for x in g.responsable if x})
+                filas.append([f'<b>{_e(nombre[0] if lang == "es" else nombre[1])}</b>', str(len(g)),
+                              _fecha(min(fch), lang) if len(fch) else '—', _e(', '.join(resp[:2])) or '—'])
+            out.append(_tabla([T(lang, 'Frente de trabajo', 'Work front'), T(lang, 'Puntos', 'Points'),
+                               T(lang, 'Próxima fecha', 'Next date'), T(lang, 'Responsables', 'Owners')], filas,
+                              [62 * mm, 16 * mm, 28 * mm, UTIL - 106 * mm]))
+    out += _ver_drive(link, lang, T(lang, 'los soportes', 'the supporting evidence'))
     return out
 
 
@@ -732,33 +834,33 @@ def _resumen_ejecutivo(d, lang, hoy):
     lotes = (com or []) + (reg or [])
     if lotes:
         malos = [x for x in lotes if x.get('nc') or x.get('blooming')]
-        tiles.append((str(len(lotes)), T(lang, 'Lotes inspeccionados', 'Lots inspected'), NAVY2))
+        tiles.append((str(len(lotes)), T(lang, 'Referencias revisadas', 'References reviewed'), NAVY2))
         det = ' · '.join(p for p in [T(lang, f'{len(com)} comerciales', f'{len(com)} commercial') if com else '',
                                      T(lang, f'{len(reg)} regulares', f'{len(reg)} regular') if reg else ''] if p)
-        msgs.append((VERDE, T(lang, f'Inspecciones: <b>{len(lotes)} lotes</b> ({det}) sin hallazgos y con 0 % blooming.',
-                              f'Inspections: <b>{len(lotes)} lots</b> ({det}) with no findings and 0% blooming.'))
+        msgs.append((VERDE, T(lang, f'Inspecciones: <b>{len(lotes)} referencias</b> ({det}) sin hallazgos y con 0 % blooming.',
+                              f'Inspections: <b>{len(lotes)} references</b> ({det}) with no findings and 0% blooming.'))
                     if not malos else
-                    (ROJO, T(lang, f'Inspecciones: {len(lotes)} lotes ({det}); <b>{len(malos)} con hallazgo</b> '
+                    (ROJO, T(lang, f'Inspecciones: {len(lotes)} referencias ({det}); <b>{len(malos)} con hallazgo</b> '
                                    f'({", ".join(x["lote"] for x in malos[:3])}).',
-                             f'Inspections: {len(lotes)} lots ({det}); <b>{len(malos)} with findings</b> '
+                             f'Inspections: {len(lotes)} references ({det}); <b>{len(malos)} with findings</b> '
                              f'({", ".join(x["lote"] for x in malos[:3])}).')))
     if b:
         r, prog, nc, _ = _bpa_partes(b, lang, hoy)
         venc = int((nc.estado_calc == 'Vencido').sum()) if not nc.empty else 0
-        tiles.append((_pct(r['conformidad_simple'], lang), T(lang, 'Conformidad BPA', 'GMP conformity'), _color_pct(r['conformidad_simple'])))
+        tiles.append((_pct(r['conformidad_simple'], lang), T(lang, 'Conformidad BPA (Buenas Prácticas)', 'GMP conformity'), _color_pct(r['conformidad_simple'])))
         if nc.empty:
-            msgs.append((VERDE, T(lang, f'BPA en <b>{_pct(r["conformidad_simple"], lang)}</b>: la bodega cumple todos los criterios.',
-                                  f'GMP at <b>{_pct(r["conformidad_simple"], lang)}</b>: the warehouse meets every criterion.')))
+            msgs.append((VERDE, T(lang, f'BPA (Buenas Prácticas) en <b>{_pct(r["conformidad_simple"], lang)}</b>: la bodega cumple todos los criterios.',
+                                  f'GMP (Good Manufacturing Practices) at <b>{_pct(r["conformidad_simple"], lang)}</b>: the warehouse meets every criterion.')))
         else:
             prox = nc[nc.estado_calc != 'Cerrado'].fecha_compromiso.dropna()
             prox = min(prox) if len(prox) else None
             crit = r['critico']
             foco = [_prog(x, lang).lower() for x in prog[prog.nc > 0].sort_values('cumplimiento').programa.head(2)]
-            txt = T(lang, f'BPA en <b>{_pct(r["conformidad_simple"], lang)}</b> con <b>{len(nc)} puntos por solucionar</b>'
+            txt = T(lang, f'BPA (Buenas Prácticas) en <b>{_pct(r["conformidad_simple"], lang)}</b> con <b>{len(nc)} puntos por solucionar</b>'
                           f'{f" ({crit} críticos)" if r["critico"] else ""}'
                           f'; foco en {" y ".join(foco)}'
                           f'{f"; primer compromiso el {_fecha(prox, lang)}" if prox else ""}.',
-                    f'GMP at <b>{_pct(r["conformidad_simple"], lang)}</b> with <b>{len(nc)} points to resolve</b>'
+                    f'GMP (Good Manufacturing Practices) at <b>{_pct(r["conformidad_simple"], lang)}</b> with <b>{len(nc)} points to resolve</b>'
                     f'{f" ({crit} critical)" if r["critico"] else ""}'
                     f'; focus on {" and ".join(foco)}'
                     f'{f"; first commitment on {_fecha(prox, lang)}" if prox else ""}.')
@@ -797,17 +899,17 @@ def informe_completo(d: dict, lang: str = 'es') -> bytes:
         h += _bloque_trial(d['trial'], lang, n, links.get('trial'))
     if d.get('comercial'):
         n += 1
-        h += _bloque_comercial(d['comercial'], lang, n, links.get('comercial'))
+        h += _bloque_refs(d['comercial'], lang, n, links.get('comercial'), 'com')
     if d.get('regular'):
         n += 1
-        h += _bloque_regular(d['regular'], lang, n, links.get('regular'))
+        h += _bloque_refs(d['regular'], lang, n, links.get('regular'), 'reg')
     if d.get('bpa'):
         n += 1
         h += _bloque_bpa(d['bpa'], lang, hoy, n)
     sp = d.get('soportes')
-    if sp and (sp.get('docs') or sp.get('videos')):
+    if (sp and (sp.get('docs') or sp.get('videos'))) or d.get('bpa'):
         n += 1
-        h += _bloque_soportes(sp, lang, n, links.get('soportes'))
+        h += _bloque_soportes(sp, d.get('bpa'), lang, hoy, n, links.get('soportes') or d.get('link'))
     if d.get('link'):
         h += [Spacer(1, 7 * mm)] + _caja_drive(d['link'], lang, final=True)
     doc.build(h)
@@ -870,7 +972,7 @@ def clasificar_semana(archivos):
     ('Trial Pallet / Macondo / IMG.JPG', 'Regular Inspection / <lote> / caja.jpg', ...).
     Las carpetas antiguas sin esa estructura se leen como Regular (por el número de lote)."""
     trial, com, reg = {}, {}, {}
-    sop = {'docs': 0, 'videos': 0, 'nombres': []}
+    sop = {'docs': 0, 'videos': 0, 'nombres': [], 'imgs': []}
     temp, carpetas = [], {}
     for a in archivos:
         partes = [p.strip() for p in a.nombre.split(' / ')]
@@ -895,6 +997,8 @@ def clasificar_semana(archivos):
             else:
                 sop['docs'] += 1
                 sop['nombres'].append(partes[-1])
+                if getattr(a, 'miniatura', '') and a.tipo in ('imagen', 'pdf', 'excel', 'word', 'presentacion'):
+                    sop['imgs'].append(a)
             continue
         if sec == 'temperatura':
             temp.append(a)
@@ -905,7 +1009,7 @@ def clasificar_semana(archivos):
         else:
             dest = com if sec == 'comercial' else reg
             lote = (re.sub(r'\s+', '', resto[0]) if resto else
-                    (_RE_LOTE.search(partes[-1]).group(0).replace(' ', '') if _RE_LOTE.search(partes[-1]) else dirs[i] if i is not None and i >= 0 else partes[-1]))
+                    (_RE_LOTE.search(partes[-1]).group(0).replace(' ', '') if _RE_LOTE.search(partes[-1]) else 'General'))
             g = dest.setdefault(lote, {'lote': lote, 'textos': [], 'fotos': 0, 'videos': 0, 'imgs': []})
         g['textos'] += resto + [partes[-1]]
         if a.tipo == 'imagen':
@@ -973,24 +1077,28 @@ def recopilar(lunes: date) -> dict:
 
     pedir = []
     for p in k['trial']:
-        p['sel'] = [a for a in p['imgs'] if a.miniatura][:3]
+        p['sel'] = [a for a in p['imgs'] if a.miniatura][:6]
         pedir += p['sel']
-    for x in k['comercial']:
-        x['sel'] = [a for a in x['imgs'] if a.miniatura][:1]
-        pedir += x['sel']
-    for x in k['regular']:
-        caja, choc = _par_caja_chocolate([a for a in x['imgs'] if a.miniatura])
-        x['sel'] = [a for a in (caja, choc)]
-        pedir += [a for a in x['sel'] if a is not None]
+    for x in k['comercial'] + k['regular']:
+        x['sel'] = []
+    for tipo, refs in (('com', k['comercial']), ('reg', k['regular'])):
+        for x in _destacar(refs, 4):
+            imgs = [a for a in x['imgs'] if a.miniatura]
+            caja, choc = _par_caja_chocolate(imgs) if tipo == 'reg' else (None, None)
+            sel = []
+            if caja is not None and choc is not None:
+                sel = [(caja, 'caja'), (choc, 'chocolate')]
+            sel += [(a, '') for a in imgs if a not in (caja, choc)]
+            x['sel'] = sel[:4]
+            pedir += [a for a, _ in x['sel']]
+    sop_sel = k['soportes'].pop('imgs', [])[:8]
+    pedir += sop_sel
     minis = fu.miniaturas(tuple((a.ref, a.miniatura) for a in pedir)) if pedir else {}
     for p in k['trial']:
         p['miniaturas'] = [(minis.get(a.ref), a.nombre.split(' / ')[-1]) for a in p.pop('sel') if minis.get(a.ref)]
-    for x in k['comercial']:
-        s = x.pop('sel')
-        x['miniatura'] = minis.get(s[0].ref) if s else None
-    for x in k['regular']:
-        s = x.pop('sel')
-        x['par'] = tuple(minis.get(a.ref) if a is not None else None for a in s)
+    for x in k['comercial'] + k['regular']:
+        x['fotos_sel'] = [(minis.get(a.ref), rol) for a, rol in x.pop('sel') if minis.get(a.ref)]
+    k['soportes']['miniaturas'] = [(minis.get(a.ref), a.nombre.split(' / ')[-1]) for a in sop_sel if minis.get(a.ref)]
     for g in k['trial'] + k['comercial'] + k['regular']:
         g.pop('imgs', None)
     d['trial'], d['comercial'], d['regular'], d['soportes'] = k['trial'], k['comercial'], k['regular'], k['soportes']
