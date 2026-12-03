@@ -13,6 +13,7 @@ from core import bpa
 from core import fuentes as fu
 from core.acceso import exigir_codigo
 from core.i18n import idioma, tr
+from core.traduccion import traducir, traducir_df
 from core.theme import AQUA, GOLD, SKY
 from core.fuentes import Carpeta as Carpeta_
 
@@ -609,6 +610,15 @@ def vista_bpa():
     nc = nc.sort_values(['fecha_compromiso', 'fila'], na_position='last').reset_index(drop=True)
     nc['codigo'] = [f'NC-{i + 1:02d}' for i in range(len(nc))]
     nc['titulo'] = [titulo_corto(o, c, t) for o, c, t in zip(nc.observacion, nc.criterio, nc.get('titulo', [''] * len(nc)))]
+    _TXT = ['titulo', 'criterio', 'observacion', 'causa', 'accion', 'responsable', 'entregable']
+    if idioma() == 'en':   # el texto del Excel viene en español: se traduce para la vista en inglés
+        with st.spinner('Translating the inspection into English…'):
+            nc = traducir_df(nc, _TXT)
+            ultimo = traducir_df(ultimo[ultimo.semanas_con_nc > 1], ['titulo', 'criterio', 'observacion']) \
+                if not ultimo.empty and 'semanas_con_nc' in ultimo.columns else ultimo
+            if cerrados:
+                _tc = traducir(list(cerrados))
+                cerrados = [_tc.get(c, c) for c in cerrados]
 
     # ======================================================= TABLERO (siempre visible)
     tiles = ''.join([
