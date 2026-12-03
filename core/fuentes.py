@@ -86,6 +86,10 @@ def _tipo(nombre: str, mime: str = '') -> str:
 # ------------------------------------------------------------------ configuracion
 def _secretos(seccion: str) -> dict:
     try:
+        # Clave de la cuenta de servicio pegada como JSON en Secrets: seccion [gcp], campo json
+        if seccion == 'gcp_service_account' and 'gcp_service_account' not in st.secrets and 'gcp' in st.secrets:
+            import json
+            return json.loads(st.secrets['gcp']['json'])
         return dict(st.secrets.get(seccion, {}))
     except Exception:
         return {}
@@ -239,8 +243,8 @@ def semanas(clave: str) -> tuple:
             for c in [a for a in hijos if a.tipo == 'carpeta']:
                 carpetas.append(Carpeta(c.nombre, semana_desde_texto(c.nombre) or c.modificado.date(), 'drive',
                                         c.link, _listar_drive(c.ref)))
-            if sueltos:   # archivos dejados directamente en la carpeta madre
-                carpetas.append(Carpeta('—', None, 'drive', '', sueltos))
+            for a in sueltos:   # archivo suelto en la carpeta madre (ej. F-052_Inspeccion_BPA_2026-11-23.xlsx): una semana por archivo
+                carpetas.append(Carpeta(a.nombre, semana_desde_texto(a.nombre) or a.modificado.date(), 'drive', a.link, [a]))
             return _ordenar(carpetas), 'drive', ''
         except Exception as e:
             error = f'{type(e).__name__}: {e}'
