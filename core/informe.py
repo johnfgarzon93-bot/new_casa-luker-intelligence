@@ -668,6 +668,11 @@ def _traducir_uno(t):
 
 def traducir(textos):
     """Traduce textos del Excel (español) al inglés; si no hay servicio, deja el original."""
+    try:   # dentro de Streamlit: misma memoria de traducciones que la vista del portal
+        from core.traduccion import traducir as _tr_portal
+        return _tr_portal(textos)
+    except Exception:
+        pass
     from concurrent.futures import ThreadPoolExecutor
     pend = sorted({t for t in textos if t and t.strip() and t not in _TRAD})
     if pend:
