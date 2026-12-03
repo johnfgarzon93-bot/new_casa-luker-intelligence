@@ -9,21 +9,29 @@ import requests
 import streamlit as st
 
 
+ULTIMO_ERROR = {}
+_UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'}
+
+
 def _uno(t: str, destino: str):
     try:
-        r = requests.get('https://translate.googleapis.com/translate_a/single',
+        r = requests.get('https://translate.googleapis.com/translate_a/single', headers=_UA,
                          params={'client': 'gtx', 'sl': 'es', 'tl': destino, 'dt': 't', 'q': t}, timeout=10)
         out = ''.join(p[0] for p in r.json()[0] if p and p[0])
         if out.strip():
             return out
-    except Exception:
-        pass
+    except Exception as e:
+        ULTIMO_ERROR['google'] = f'{type(e).__name__}: {str(e)[:120]}'
     try:
-        r = requests.get('https://api.mymemory.translated.net/get', params={'q': t[:480], 'langpair': f'es|{destino}'}, timeout=10)
+        r = requests.get('https://api.mymemory.translated.net/get', headers=_UA,
+                         params={'q': t[:480], 'langpair': f'es|{destino}'}, timeout=10)
         out = r.json()['responseData']['translatedText']
-        return out if out and 'MYMEMORY WARNING' not in out.upper() else None
-    except Exception:
-        return None
+        if out and 'MYMEMORY WARNING' not in out.upper():
+            return out
+        ULTIMO_ERROR['mymemory'] = str(out)[:120]
+    except Exception as e:
+        ULTIMO_ERROR['mymemory'] = f'{type(e).__name__}: {str(e)[:120]}'
+    return None
 
 
 @st.cache_resource(show_spinner=False)
@@ -42,6 +50,11 @@ def traducir(textos, destino: str = 'en') -> dict:
                 if res:
                     mem[(destino, t)] = res
     return {t: mem.get((destino, t), t) for t in textos}
+
+
+def disponible(destino: str = 'en') -> bool:
+    """True si ya hay alguna traducción lograda en memoria."""
+    return any(k[0] == destino for k in _memoria())
 
 
 def traducir_df(df, columnas, destino: str = 'en'):
