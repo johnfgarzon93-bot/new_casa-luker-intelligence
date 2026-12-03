@@ -89,9 +89,16 @@ def trm(dias: int = 400):
         d = pd.DataFrame(j)
         d = pd.DataFrame({'date': pd.to_datetime(d.vigenciadesde).dt.normalize(),
                           'TRM': pd.to_numeric(d.valor, errors='coerce')}).dropna()
-        return d.sort_values('date').reset_index(drop=True)
+        d = d.sort_values('date').reset_index(drop=True)
+        if not d.empty:
+            return d
     except Exception:
-        return None
+        pass
+    # Respaldo si datos.gov.co no responde: USD/COP de mercado en Yahoo Finance
+    y = futuro('COP=X', '1y' if dias > 120 else '3mo')
+    if y is not None and not y.empty:
+        return y.rename(columns={'close': 'TRM'})[['date', 'TRM']].tail(dias).reset_index(drop=True)
+    return None
 
 
 def tabla_divisas():
