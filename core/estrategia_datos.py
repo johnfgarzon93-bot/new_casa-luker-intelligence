@@ -95,7 +95,7 @@ COMPETIDORES_UK = [
     ('Valrhona', 'Savencia', 'Francia', 'France', 45.07, 4.85, 'Classic Fine Foods, Keylink',
      'Referente de lujo para chefs; cuesta casi el doble por kilo que Luker.',
      'Luxury benchmark for chefs; costs almost twice as much per kilo as Luker.', 2),
-    ('República del Cacao', 'Grupo Transmar', 'Ecuador', 'Ecuador', -2.19, -79.89, 'Henley Bridge / HB Ingredients (desde 2021)',
+    ('República del Cacao', 'Grupo Transmar', 'Ecuador', 'Ecuador', -2.19, -79.89, 'Henley Bridge / HB Ingredients (2021)',
      'El rival más parecido: chocolate fino hecho en origen latinoamericano, trazable y B Corp.',
      'The most similar rival: fine Latin American chocolate made at origin, traceable and B Corp.', 3),
     ('Domori', 'Illy Group', 'Italia', 'Italy', 44.93, 7.54, 'CFW (Sephra) · 2026',
