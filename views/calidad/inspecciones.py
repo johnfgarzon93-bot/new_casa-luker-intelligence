@@ -287,7 +287,7 @@ def vista_cajas():
     por_semana = {}
     for c in carpetas:
         lun = semana_de_carpeta(c)
-        if lun:
+        if lun and c.archivos:   # las carpetas semanales vacías no cuentan como inspección
             por_semana.setdefault(lun, Carpeta_(c.nombre, lun, c.origen, c.link, []))
             por_semana[lun].archivos += c.archivos
             por_semana[lun].link = por_semana[lun].link or c.link
