@@ -2,7 +2,7 @@
 import html
 import io
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -13,6 +13,7 @@ from core import fuentes as fu
 from core.acceso import exigir_codigo
 from core.i18n import idioma, tr
 from core.theme import AQUA, GOLD, SKY
+from core.fuentes import Carpeta as Carpeta_
 
 ROJO, VERDE, GRIS = '#f17b85', '#59dfd0', '#4b6c84'
 COLOR_RES = {'Critico': '#ff4d6d', 'Mayor': ROJO, 'Menor': GOLD, 'Conforme': VERDE, 'No Aplica': GRIS}
@@ -70,12 +71,160 @@ def tamano(b):
 def aviso_origen(clave, origen, error):
     if origen == 'drive':
         st.caption(tr('🟢 Conectado a Google Drive · se actualiza cada 5 minutos.', '🟢 Connected to Google Drive · refreshes every 5 minutes.'))
+    elif origen == 'github':
+        st.caption(tr('🟢 Inspecciones guardadas en el portal · usa "➕ Cargar inspección de la semana" para agregar o reemplazar.',
+                      '🟢 Inspections stored in the portal · use "➕ Upload this week\'s inspection" to add or replace.'))
     else:
-        st.caption(tr('🟡 Leyendo la carpeta del repositorio (data/inspecciones). Configura Google Drive para que se actualice solo.',
-                      '🟡 Reading the repository folder (data/inspecciones). Set up Google Drive for automatic updates.'))
+        st.caption(tr('🟡 Modo solo lectura: falta configurar el guardado ([github] en Secrets). Ver MANUAL_INSPECCIONES.md.',
+                      '🟡 Read-only mode: saving is not configured yet ([github] in Secrets). See MANUAL_INSPECCIONES.md.'))
     if error:
-        st.warning(tr('No se pudo leer Google Drive; se muestra la copia del repositorio. Detalle: ',
-                      'Could not read Google Drive; showing the repository copy. Detail: ') + error[:300])
+        st.warning(tr('Aviso de conexión: ', 'Connection notice: ') + error[:300])
+
+
+# ---------------------------------------------------------------- semanas laborales (lunes a viernes)
+def inicio_semanas():
+    try:
+        return bpa.lunes(date.fromisoformat(str(st.secrets.get('inspecciones', {}).get('inicio', '2026-11-23'))))
+    except Exception:
+        return date(2026, 11, 23)
+
+
+def lista_semanas(extra=()):
+    """Todas las semanas desde el inicio hasta la actual (mas cualquier semana con datos), de la mas reciente a la mas antigua."""
+    ini, act = inicio_semanas(), bpa.lunes(hoy)
+    sem = {ini + timedelta(weeks=i) for i in range(max(0, (act - ini).days // 7) + 1)}
+    sem |= {s for s in extra if s}
+    return sorted(sem, reverse=True)
+
+
+def etq(lun, corta=False):
+    return bpa.etiqueta_semana(lun, idioma(), corta)
+
+
+def semana_de_carpeta(c):
+    return bpa.lunes(bpa.semana_desde_texto(c.nombre) or c.fecha)
+
+
+def elegir_semana(clave_widget, semanas_con_datos, etiqueta_extra=None):
+    """Selector de semana. Marca las semanas sin datos. Por defecto la semana mas reciente con datos."""
+    todas = lista_semanas(semanas_con_datos)
+    con = set(semanas_con_datos)
+    defecto = next((s for s in todas if s in con), todas[0])
+    if st.session_state.get(clave_widget) not in todas:
+        st.session_state[clave_widget] = defecto
+
+    def fmt(s):
+        base = etq(s)
+        if s in con:
+            return base + (f' · {etiqueta_extra(s)}' if etiqueta_extra else '')
+        return base + tr('  ⚠ sin inspección', '  ⚠ no inspection')
+    return st.selectbox(tr('Semana', 'Week'), todas, key=clave_widget, format_func=fmt)
+
+
+# ---------------------------------------------------------------- carga desde el portal
+def cargar(clave):
+    """Formulario para guardar la inspeccion de una semana en el portal (GitHub)."""
+    es_bpa = clave == 'bpa'
+    titulo = tr('➕ Cargar inspección de la semana', '➕ Upload this week\'s inspection')
+    with st.expander(titulo, expanded=False):
+        if not fu.github_configurado():
+            st.info(tr('Para cargar desde aquí falta pegar el token de GitHub en Secrets ([github]). '
+                       'Los pasos están en MANUAL_INSPECCIONES.md.',
+                       'To upload from here, paste the GitHub token in Secrets ([github]). Steps in MANUAL_INSPECCIONES.md.'))
+            return
+        semanas = lista_semanas([bpa.lunes(hoy) + timedelta(weeks=1)])
+        actual = bpa.lunes(hoy)
+        sem = st.selectbox(tr('¿A qué semana pertenece?', 'Which week does it belong to?'), semanas,
+                           index=semanas.index(actual) if actual in semanas else 0,
+                           format_func=lambda s: etq(s) + (tr('  (esta semana)', '  (this week)') if s == actual else ''),
+                           key=f'up_sem_{clave}')
+        if es_bpa:
+            arch = st.file_uploader(tr('Excel F-052 diligenciado', 'Completed F-052 Excel'), type=['xlsx', 'xlsm'], key=f'up_f_{clave}')
+            archivos = [arch] if arch else []
+            enlaces = ''
+        else:
+            archivos = st.file_uploader(tr('Fotos, informes (PDF/Word/Excel) y videos cortos (máx. 25 MB c/u)',
+                                           'Photos, reports (PDF/Word/Excel) and short videos (max 25 MB each)'),
+                                        accept_multiple_files=True, key=f'up_f_{clave}',
+                                        type=['jpg', 'jpeg', 'png', 'heic', 'webp', 'pdf', 'docx', 'doc', 'xlsx', 'pptx', 'mp4', 'mov', 'm4v']) or []
+            enlaces = st.text_area(tr('Links de videos o carpetas en SharePoint/OneDrive (uno por línea, opcional: "Título | link")',
+                                      'Links to videos or SharePoint/OneDrive folders (one per line, optional: "Title | link")'),
+                                   key=f'up_links_{clave}', height=80)
+        grandes = [a.name for a in archivos if a.size > 25e6]
+        if grandes:
+            st.error(tr('Estos archivos pasan de 25 MB; súbelos a SharePoint y pega el link: ', 'These files exceed 25 MB; upload them to SharePoint and paste the link: ')
+                     + ', '.join(grandes))
+        if es_bpa and archivos:
+            try:
+                prev = bpa.leer_f052(archivos[0].getvalue(), archivos[0].name)
+                rr = bpa.resumen(prev['items'])
+                st.success(tr(f'✔ Formato leído: {rr["criterios"]} criterios, {rr["conforme"]} conformes, '
+                              f'{rr["mayor"]} mayores, {rr["menor"]} menores, {rr["critico"]} críticas.',
+                              f'✔ Form read: {rr["criterios"]} criteria, {rr["conforme"]} compliant, '
+                              f'{rr["mayor"]} major, {rr["menor"]} minor, {rr["critico"]} critical.'))
+                if prev.get('fecha_excel') and bpa.lunes(prev['fecha_excel']) != sem:
+                    st.warning(tr(f'Ojo: la fecha de evaluación del Excel ({fmt_fecha(prev["fecha_excel"])}) cae en otra semana. '
+                                  'Se guardará en la semana que elegiste arriba.',
+                                  f'Note: the Excel evaluation date ({fmt_fecha(prev["fecha_excel"])}) is in another week. '
+                                  'It will be saved under the week selected above.'))
+            except Exception as e:
+                st.error(tr('El Excel no tiene el formato F-052 esperado: ', 'The Excel is not in the expected F-052 format: ') + str(e))
+                archivos = []
+        existentes = next((c for c in fu.semanas(clave)[0] if semana_de_carpeta(c) == sem), None)
+        if existentes and existentes.archivos:
+            st.caption(tr(f'Esa semana ya tiene {len(existentes.archivos)} archivo(s). '
+                          + ('El Excel nuevo reemplazará al anterior.' if es_bpa else 'Los nuevos se agregan a los existentes.'),
+                          f'That week already has {len(existentes.archivos)} file(s). '
+                          + ('The new Excel will replace the previous one.' if es_bpa else 'New files are added to the existing ones.')))
+        validos = [a for a in archivos if a.size <= 25e6]
+        if st.button(tr('💾 Guardar en el portal', '💾 Save to portal'), type='primary', key=f'up_btn_{clave}',
+                     disabled=not (validos or enlaces.strip())):
+            with st.spinner(tr('Guardando…', 'Saving…')):
+                try:
+                    if es_bpa and existentes:
+                        for a in existentes.archivos:
+                            if a.tipo == 'excel' and a.origen == 'github' and a.sha:
+                                fu.borrar(a.ref, a.sha, f'Reemplaza inspeccion BPA semana {sem}')
+                    for a in validos:
+                        nombre = f'F-052_BPA_{sem.isoformat()}.xlsx' if es_bpa else a.name
+                        fu.subir(clave, sem, nombre, a.getvalue())
+                    if enlaces.strip():
+                        previo = ''
+                        if existentes:
+                            txt = next((a for a in existentes.archivos if a.nombre == 'enlaces.txt'), None)
+                            if txt:
+                                previo = fu.contenido(txt.origen, txt.ref).decode('utf-8', 'ignore').rstrip() + '\n'
+                        fu.subir(clave, sem, 'enlaces.txt', (previo + enlaces.strip() + '\n').encode('utf-8'))
+                    fu.limpiar_cache()
+                    leer.clear()
+                    st.session_state[f'sel_{clave}'] = sem
+                    st.session_state[f'ok_{clave}'] = etq(sem)
+                    st.rerun()
+                except Exception as e:
+                    st.error(tr('No se pudo guardar: ', 'Could not save: ') + str(e))
+    if st.session_state.get(f'ok_{clave}'):
+        st.success(tr('✅ Guardado: ', '✅ Saved: ') + st.session_state.pop(f'ok_{clave}'))
+
+
+def leer_enlaces(carpeta):
+    txt = next((a for a in carpeta.archivos if a.nombre == 'enlaces.txt'), None)
+    if not txt:
+        return []
+    try:
+        lineas = fu.contenido(txt.origen, txt.ref, txt.mime, str(txt.modificado)).decode('utf-8', 'ignore').splitlines()
+    except Exception:
+        return []
+    salida = []
+    for l in lineas:
+        l = l.strip()
+        if not l:
+            continue
+        t, _, u = l.rpartition('|') if '|' in l else ('', '', l)
+        u = u.strip()
+        if u.startswith('http'):
+            salida.append(((t.strip() or u.split('/')[-1][:60] or 'Link'), u))
+    return salida
+
 
 
 # ============================================================================ encabezado y sub-botones
@@ -88,9 +237,8 @@ with st.container(key='insp_tipo_box'):
     tipo = st.segmented_control(tr('Tipo de inspección', 'Inspection type'), list(OPCIONES), key='insp_tipo',
                                 format_func=lambda k: tr(OPCIONES[k]), label_visibility='collapsed') or 'bpa'
 c_btn, c_cap = st.columns([1, 3], vertical_alignment='center')
-if c_btn.button(tr('↻ Actualizar carpetas', '↻ Refresh folders'), use_container_width=True):
-    fu.semanas.clear()
-    fu.contenido.clear()
+if c_btn.button(tr('↻ Actualizar', '↻ Refresh'), use_container_width=True):
+    fu.limpiar_cache()
     st.rerun()
 
 
@@ -98,28 +246,40 @@ if c_btn.button(tr('↻ Actualizar carpetas', '↻ Refresh folders'), use_contai
 def vista_cajas():
     carpetas, origen, error = fu.semanas('cajas')
     aviso_origen('cajas', origen, error)
-    if not carpetas:
-        st.info(tr('Aún no hay carpetas de inspección de cajas. Crea una carpeta por semana (por ejemplo "2026-S49") '
-                   'dentro de la carpeta de Cajas y aparecerá aquí sola.',
-                   'No box-inspection folders yet. Create one folder per week (e.g. "2026-S49") inside the Boxes folder '
-                   'and it will show up here automatically.'))
-        return
-    total = sum(len(c.archivos) for c in carpetas)
-    fotos = sum(a.tipo == 'imagen' for c in carpetas for a in c.archivos)
+    cargar('cajas')
+    por_semana = {}
+    for c in carpetas:
+        lun = semana_de_carpeta(c)
+        if lun:
+            por_semana.setdefault(lun, Carpeta_(c.nombre, lun, c.origen, c.link, []))
+            por_semana[lun].archivos += c.archivos
+            por_semana[lun].link = por_semana[lun].link or c.link
+    total = sum(len([a for a in c.archivos if a.nombre != 'enlaces.txt']) for c in por_semana.values())
+    fotos = sum(a.tipo == 'imagen' for c in por_semana.values() for a in c.archivos)
     with st.container(key='insp_kpis'):
         k = st.columns(4, gap='small')
-        kpi(k[0], tr('Semanas registradas', 'Weeks logged'), len(carpetas))
+        kpi(k[0], tr('Semanas con inspección', 'Weeks inspected'), len(por_semana))
         kpi(k[1], tr('Archivos', 'Files'), total)
         kpi(k[2], tr('Fotos', 'Photos'), fotos)
-        kpi(k[3], tr('Última carpeta', 'Latest folder'), carpetas[0].nombre, fmt_fecha(carpetas[0].fecha), GOLD)
-
-    nombres = [c.nombre for c in carpetas]
-    sel = st.selectbox(tr('Semana', 'Week'), nombres, index=0, key='cajas_semana')
-    c = carpetas[nombres.index(sel)]
+        ult = max(por_semana) if por_semana else None
+        kpi(k[3], tr('Última inspección', 'Latest inspection'), etq(ult, True) if ult else '—', str(ult.year) if ult else '', GOLD)
+    sem = elegir_semana('sel_cajas', list(por_semana),
+                        lambda s_: tr(f'{len(por_semana[s_].archivos)} archivos', f'{len(por_semana[s_].archivos)} files'))
+    c = por_semana.get(sem)
+    if c is None:
+        st.info(tr('No hay inspección de cajas cargada para esta semana. Usa "➕ Cargar inspección de la semana".',
+                   'No box inspection uploaded for this week. Use "➕ Upload this week\'s inspection".'))
+        return
     cab1, cab2 = st.columns([3, 1], vertical_alignment='center')
-    cab1.markdown(f'### 📁 {c.nombre}  ·  {fmt_fecha(c.fecha)}')
+    cab1.markdown(f'### 📦 {etq(sem)}')
     if c.link:
-        cab2.link_button(tr('Abrir carpeta en Drive', 'Open folder in Drive'), c.link, use_container_width=True)
+        cab2.link_button(tr('Abrir carpeta', 'Open folder'), c.link, use_container_width=True)
+    enlaces = leer_enlaces(c)
+    if enlaces:
+        st.markdown(tr(f'#### 🔗 Links ({len(enlaces)})', f'#### 🔗 Links ({len(enlaces)})'))
+        for t, u in enlaces:
+            st.markdown(f'<div class="lk-file">🔗 <a href="{html.escape(u)}" target="_blank">{html.escape(t)}</a></div>', unsafe_allow_html=True)
+    c.archivos = [a for a in c.archivos if a.nombre != 'enlaces.txt']
 
     por_tipo = {}
     for a in c.archivos:
@@ -133,15 +293,18 @@ def vista_cajas():
         for i, a in enumerate(mostrar):
             with cols[i % 4]:
                 try:
-                    st.image(fu.contenido(a.origen, a.ref, a.mime, str(a.modificado)), caption=a.nombre, use_container_width=True)
+                    st.image(fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)), caption=a.nombre, use_container_width=True)
                 except Exception:
                     st.caption(f'🖼️ {a.nombre}')
     vids = por_tipo.get('video', [])
     if vids:
         st.markdown(tr(f'#### 🎬 Videos ({len(vids)})', f'#### 🎬 Videos ({len(vids)})'))
         for a in vids:
-            if a.origen == 'repo' and a.tamano < 60e6:
-                st.video(a.ref)
+            if a.tamano < 25e6:
+                try:
+                    st.video(fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)))
+                except Exception:
+                    pass
             st.markdown(f'<div class="lk-file">🎬 <a href="{a.link or "#"}" target="_blank">{a.nombre}</a><small>{tamano(a.tamano)}</small></div>',
                         unsafe_allow_html=True)
     docs = [a for t in ('pdf', 'word', 'excel', 'presentacion', 'carpeta', 'otro') for a in por_tipo.get(t, [])]
@@ -154,19 +317,17 @@ def vista_cajas():
                         unsafe_allow_html=True)
             if a.tipo != 'carpeta' and (a.origen == 'repo' or a.tamano < 25e6):
                 try:
-                    f2.download_button('⬇', fu.contenido(a.origen, a.ref, a.mime, str(a.modificado)), file_name=a.nombre,
+                    f2.download_button('⬇', fu.contenido(a.origen, a.ref, a.mime, a.sha or str(a.modificado)), file_name=a.nombre,
                                        key=f'dl_{a.ref}', use_container_width=True)
                 except Exception:
                     pass
 
     with st.expander(tr('Historial de todas las semanas', 'All weeks history')):
-        tabla = pd.DataFrame([{tr('Semana', 'Week'): c.nombre, tr('Fecha', 'Date'): fmt_fecha(c.fecha),
-                               tr('Fotos', 'Photos'): sum(a.tipo == 'imagen' for a in c.archivos),
-                               tr('Videos', 'Videos'): sum(a.tipo == 'video' for a in c.archivos),
-                               tr('Documentos', 'Documents'): sum(a.tipo not in ('imagen', 'video') for a in c.archivos),
-                               'Link': c.link} for c in carpetas])
-        st.dataframe(tabla, hide_index=True, use_container_width=True,
-                     column_config={'Link': st.column_config.LinkColumn('Drive', display_text=tr('Abrir', 'Open'))})
+        tabla = pd.DataFrame([{tr('Semana', 'Week'): etq(l), tr('Fotos', 'Photos'): sum(a.tipo == 'imagen' for a in cc.archivos),
+                               tr('Videos', 'Videos'): sum(a.tipo == 'video' for a in cc.archivos),
+                               tr('Documentos', 'Documents'): sum(a.tipo not in ('imagen', 'video') and a.nombre != 'enlaces.txt' for a in cc.archivos)}
+                              for l, cc in sorted(por_semana.items(), reverse=True)])
+        st.dataframe(tabla, hide_index=True, use_container_width=True)
 
 
 # ============================================================================ 🏭 INSPECCIÓN BPA BODEGA
@@ -295,43 +456,40 @@ def _excel_de(carpeta):
 def vista_bpa():
     carpetas, origen, error = fu.semanas('bpa')
     aviso_origen('bpa', origen, error)
-    inspecciones, fallidos = [], []
+    cargar('bpa')
+    por_semana, fallidos = {}, []
     for c in carpetas:
         a = _excel_de(c)
         if a is None:
             continue
         try:
-            inspecciones.append(leer(a.origen, a.ref, a.mime, str(a.modificado), a.nombre, c.nombre, c.fecha))
+            m_ = leer(a.origen, a.ref, a.mime, a.sha or str(a.modificado), a.nombre, c.nombre, c.fecha)
         except Exception as e:
             fallidos.append(f'{c.nombre}/{a.nombre}: {e}')
-    with st.expander(tr('➕ Subir un Excel F-052 para ver el informe ahora (no se guarda)',
-                        '➕ Upload an F-052 Excel to see the report now (not saved)')):
-        sub = st.file_uploader('Excel', type=['xlsx', 'xlsm'], key='bpa_subida', label_visibility='collapsed')
-        if sub is not None:
-            try:
-                m = bpa.leer_f052(sub.getvalue(), sub.name)
-                m.update(raw=sub.getvalue(), carpeta=tr('Subido ahora', 'Uploaded now'), origen='subida', archivo=sub.name)
-                inspecciones.append(m)
-            except Exception as e:
-                st.error(tr('No se pudo leer el archivo: ', 'Could not read the file: ') + str(e))
+            continue
+        lun = bpa.lunes(bpa.semana_desde_texto(c.nombre)) or m_.get('semana') or bpa.lunes(m_['fecha'])
+        m_ = dict(m_, semana=lun)
+        if lun not in por_semana:
+            por_semana[lun] = m_
     for f in fallidos:
         st.warning(tr('No se pudo leer ', 'Could not read ') + f)
-    if not inspecciones:
-        st.info(tr('Aún no hay inspecciones BPA. Deja el Excel F-052 de la semana en una carpeta (por ejemplo "2026-S49") '
-                   'dentro de la carpeta de BPA Bodega y el informe aparecerá aquí solo.',
-                   'No GMP inspections yet. Drop the week\'s F-052 Excel in a folder (e.g. "2026-S49") inside the '
-                   'Warehouse GMP folder and the report will appear here automatically.'))
-        return
+    inspecciones = sorted(por_semana.values(), key=lambda x: x['semana'], reverse=True)
 
-    inspecciones.sort(key=lambda m: m['fecha'], reverse=True)
-    etiquetas = [f"{m['carpeta']} · {fmt_fecha(m['fecha'])}" for m in inspecciones]
+    def resumen_corto(s_):
+        rr = bpa.resumen(por_semana[s_]['items'])
+        return f'{fmt_pct(rr["conformidad_simple"])} · {rr["mayor"] + rr["menor"] + rr["critico"]} NC'
     c_sel, c_dl = st.columns([3, 1], vertical_alignment='bottom')
-    sel = c_sel.selectbox(tr('Inspección', 'Inspection'), etiquetas, index=0, key='bpa_sel')
-    m = inspecciones[etiquetas.index(sel)]
+    with c_sel:
+        sem = elegir_semana('sel_bpa', list(por_semana), resumen_corto)
+    m = por_semana.get(sem)
+    if m is None:
+        st.info(tr('No hay inspección BPA cargada para esta semana. Usa "➕ Cargar inspección de la semana" para subir el Excel F-052.',
+                   'No GMP inspection uploaded for this week. Use "➕ Upload this week\'s inspection" to add the F-052 Excel.'))
+        return
     c_dl.download_button(tr('⬇ Descargar Excel', '⬇ Download Excel'), m['raw'], file_name=m.get('archivo') or 'F052.xlsx',
                          mime=fu.XLSX, use_container_width=True, key='bpa_dl')
     items = m['items'].copy()
-    anteriores = [x for x in inspecciones if (x['fecha'] <= m['fecha'] and x['origen'] != 'subida') or x is m]
+    anteriores = [x for x in inspecciones if x['semana'] <= m['semana']]
     tendencia, ultimo, cerrados = bpa.historial(anteriores)
     rec = dict(zip(ultimo.fila, ultimo.semanas_con_nc)) if not ultimo.empty else {}
     r = bpa.resumen(items)
@@ -354,7 +512,7 @@ def vista_bpa():
         tile(tr('NC críticas', 'Critical NC'), r['critico'], C_ROJO)])
     st.markdown(f'''<div class="bp-card"><div class="bp-eyebrow">CASA LUKER UK · DİNÇER LOGISTICS · LUK-AC-FOR-052</div>
 <div class="bp-h1">{tr("Resumen de cumplimiento de calidad", "Quality Compliance Overview")}</div>
-<div class="bp-sub">{tr("Fecha de la inspección", "Inspection date")}: {fmt_fecha(m["fecha"])} · {tr("Evaluador", "Assessor")}: {esc(m.get("evaluador") or "—")}
+<div class="bp-sub"><b style="color:#fff">{etq(m["semana"])}</b>{(" · " + tr("evaluada el ", "assessed on ") + fmt_fecha(m["fecha_excel"])) if m.get("fecha_excel") else ""} · {tr("Evaluador", "Assessor")}: {esc(m.get("evaluador") or "—")}
  · {esc(m.get("archivo") or "")}</div><div class="bp-grid">{tiles}</div></div>''', unsafe_allow_html=True)
 
     prog = bpa.cumplimiento_programas(items)
@@ -529,12 +687,12 @@ def vista_bpa():
                        'The trend, recurring and closed findings appear from the second week with an Excel file.'))
         else:
             fig = go.Figure()
-            fig.add_trace(go.Bar(x=tendencia.semana, y=tendencia.mayor + tendencia.critico, name=tr('NC mayores/críticas', 'Major/critical NC'),
+            fig.add_trace(go.Bar(x=[etq(x_, True) for x_ in tendencia.semana], y=tendencia.mayor + tendencia.critico, name=tr('NC mayores/críticas', 'Major/critical NC'),
                                  marker_color=C_NARANJA, yaxis='y2', opacity=.85))
-            fig.add_trace(go.Bar(x=tendencia.semana, y=tendencia.menor, name=tr('NC menores', 'Minor NC'), marker_color=C_AMARILLO, yaxis='y2', opacity=.85))
-            fig.add_trace(go.Scatter(x=tendencia.semana, y=tendencia.conformidad, name=tr('Conformidad %', 'Conformity %'),
+            fig.add_trace(go.Bar(x=[etq(x_, True) for x_ in tendencia.semana], y=tendencia.menor, name=tr('NC menores', 'Minor NC'), marker_color=C_AMARILLO, yaxis='y2', opacity=.85))
+            fig.add_trace(go.Scatter(x=[etq(x_, True) for x_ in tendencia.semana], y=tendencia.conformidad, name=tr('Conformidad %', 'Conformity %'),
                                      mode='lines+markers', line=dict(color=C_VERDE, width=3), marker=dict(size=8)))
-            fig.add_trace(go.Scatter(x=tendencia.semana, y=tendencia.cumplimiento, name=tr('Cumplimiento ponderado %', 'Weighted compliance %'),
+            fig.add_trace(go.Scatter(x=[etq(x_, True) for x_ in tendencia.semana], y=tendencia.cumplimiento, name=tr('Cumplimiento ponderado %', 'Weighted compliance %'),
                                      mode='lines+markers', line=dict(color=AQUA, width=2, dash='dot')))
             fig.update_layout(barmode='stack', height=320, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
                               font=dict(color='#e6edf3', size=12), margin=dict(l=8, r=8, t=10, b=10), legend=dict(orientation='h', y=-0.2),
