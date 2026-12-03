@@ -74,9 +74,6 @@ def aviso_origen(clave, origen, error):
     elif origen == 'github':
         st.caption(tr('🟢 Inspecciones guardadas en el portal · usa "➕ Cargar inspección de la semana" para agregar o reemplazar.',
                       '🟢 Inspections stored in the portal · use "➕ Upload this week\'s inspection" to add or replace.'))
-    else:
-        st.caption(tr('🟡 Modo solo lectura: falta configurar el guardado ([github] en Secrets). Ver MANUAL_INSPECCIONES.md.',
-                      '🟡 Read-only mode: saving is not configured yet ([github] in Secrets). See MANUAL_INSPECCIONES.md.'))
     if error:
         st.warning(tr('Aviso de conexión: ', 'Connection notice: ') + error[:300])
 
@@ -125,13 +122,12 @@ def elegir_semana(clave_widget, semanas_con_datos, etiqueta_extra=None):
 def cargar(clave):
     """Formulario para guardar la inspeccion de una semana en el portal (GitHub)."""
     es_bpa = clave == 'bpa'
+    if not fu.github_configurado():
+        if es_bpa:
+            vista_previa_bpa()
+        return
     titulo = tr('➕ Cargar inspección de la semana', '➕ Upload this week\'s inspection')
     with st.expander(titulo, expanded=False):
-        if not fu.github_configurado():
-            st.info(tr('Para cargar desde aquí falta pegar el token de GitHub en Secrets ([github]). '
-                       'Los pasos están en MANUAL_INSPECCIONES.md.',
-                       'To upload from here, paste the GitHub token in Secrets ([github]). Steps in MANUAL_INSPECCIONES.md.'))
-            return
         semanas = lista_semanas([bpa.lunes(hoy) + timedelta(weeks=1)])
         actual = bpa.lunes(hoy)
         sem = st.selectbox(tr('¿A qué semana pertenece?', 'Which week does it belong to?'), semanas,
@@ -204,6 +200,38 @@ def cargar(clave):
                     st.error(tr('No se pudo guardar: ', 'Could not save: ') + str(e))
     if st.session_state.get(f'ok_{clave}'):
         st.success(tr('✅ Guardado: ', '✅ Saved: ') + st.session_state.pop(f'ok_{clave}'))
+
+
+def vista_previa_bpa():
+    """Sin guardado configurado: permite ver el informe de un Excel sin guardarlo."""
+    with st.expander(tr('📄 Ver un Excel F-052 (sin guardar)', '📄 View an F-052 Excel (not saved)'), expanded=False):
+        semanas = lista_semanas([bpa.lunes(hoy) + timedelta(weeks=1)])
+        actual = bpa.lunes(hoy)
+        sem = st.selectbox(tr('¿A qué semana pertenece?', 'Which week does it belong to?'), semanas,
+                           index=semanas.index(actual) if actual in semanas else 0,
+                           format_func=lambda s_: etq(s_) + (tr('  (esta semana)', '  (this week)') if s_ == actual else ''),
+                           key='prev_sem_bpa')
+        arch = st.file_uploader(tr('Excel F-052 diligenciado', 'Completed F-052 Excel'), type=['xlsx', 'xlsm'], key='prev_f_bpa')
+        if arch is None:
+            st.session_state.pop('bpa_preview', None)
+            st.caption(tr('El informe se muestra abajo en la semana elegida. No queda guardado: al cerrar o recargar la página desaparece.',
+                          'The report shows below under the chosen week. It is not saved: it disappears when the page is closed or reloaded.'))
+            return
+        try:
+            m = bpa.leer_f052(arch.getvalue(), arch.name)
+            m.update(raw=arch.getvalue(), carpeta=tr('vista previa', 'preview'), origen='subida', archivo=arch.name, semana=sem)
+            st.session_state['bpa_preview'] = m
+            if st.session_state.get('_prev_ultimo') != (arch.name, sem):
+                st.session_state['_prev_ultimo'] = (arch.name, sem)
+                st.session_state['sel_bpa'] = sem
+            rr = bpa.resumen(m['items'])
+            st.success(tr(f'✔ Formato leído: {rr["criterios"]} criterios, {rr["conforme"]} conformes, {rr["mayor"]} mayores, '
+                          f'{rr["menor"]} menores. El informe de abajo muestra este archivo (sin guardar).',
+                          f'✔ Form read: {rr["criterios"]} criteria, {rr["conforme"]} compliant, {rr["mayor"]} major, '
+                          f'{rr["menor"]} minor. The report below shows this file (not saved).'))
+        except Exception as e:
+            st.session_state.pop('bpa_preview', None)
+            st.error(tr('El Excel no tiene el formato F-052 esperado: ', 'The Excel is not in the expected F-052 format: ') + str(e))
 
 
 def leer_enlaces(carpeta):
@@ -471,13 +499,17 @@ def vista_bpa():
         m_ = dict(m_, semana=lun)
         if lun not in por_semana:
             por_semana[lun] = m_
+    prev = st.session_state.get('bpa_preview')
+    if prev is not None and not fu.github_configurado():
+        por_semana[prev['semana']] = prev
     for f in fallidos:
         st.warning(tr('No se pudo leer ', 'Could not read ') + f)
     inspecciones = sorted(por_semana.values(), key=lambda x: x['semana'], reverse=True)
 
     def resumen_corto(s_):
         rr = bpa.resumen(por_semana[s_]['items'])
-        return f'{fmt_pct(rr["conformidad_simple"])} · {rr["mayor"] + rr["menor"] + rr["critico"]} NC'
+        extra = tr(' · vista previa sin guardar', ' · unsaved preview') if por_semana[s_].get('origen') == 'subida' else ''
+        return f'{fmt_pct(rr["conformidad_simple"])} · {rr["mayor"] + rr["menor"] + rr["critico"]} NC{extra}'
     c_sel, c_dl = st.columns([3, 1], vertical_alignment='bottom')
     with c_sel:
         sem = elegir_semana('sel_bpa', list(por_semana), resumen_corto)
