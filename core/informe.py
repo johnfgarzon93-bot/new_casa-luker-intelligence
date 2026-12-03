@@ -130,8 +130,6 @@ def _titulo_hallazgo(obs, criterio):
     t = re.sub(r'\s+', ' ', (obs or criterio or '')).strip()
     t = re.sub(r'^(se\s+(observa|observan|evidencia|evidencian)|persiste[n]?|continúa|hay|existe[n]?)\s+', '', t, flags=re.I)
     t = re.split(r'[.;:](\s|$)|,\s*(lo que|lo cual|debido|dejando)\b', t, maxsplit=1)[0].strip(' ,')
-    if len(t) > 90:
-        t = t[:90].rsplit(' ', 1)[0] + '…'
     return t[:1].upper() + t[1:]
 
 
@@ -744,18 +742,18 @@ def _bloque_bpa(b, lang, hoy, n):
         filas, estilos = [], []
         for i, (_, f) in enumerate(nc.iterrows(), start=1):
             sevc = C_SEV.get(f.resultado, GRIS)
-            titulo = (f'<b>{_e(_corto(f.titulo, 95))}</b><br/><font size="6.8" color="#6b7c8c">{_e(_corto(_prog(f.programa, lang), 55))}'
+            titulo = (f'<b>{_e(f.titulo)}</b><br/><font size="6.8" color="#6b7c8c">{_e(_prog(f.programa, lang))}'
                       f'</font><br/>{_pill(_SEV_TXT[lang].get(f.resultado, f.resultado), sevc)}'
                       + (f' {_pill(T(lang, f"{f.semanas} sem.", f"{f.semanas} wks"), VIOLETA)}' if f.semanas > 1 else ''))
             exp = []
             if f.causa:
-                exp.append(_e(_corto(f.causa, 150)))
+                exp.append(_e(f.causa))
             if f.accion:
-                exp.append(f'<b>{T(lang, "Acción", "Action")}:</b> {_e(_corto(f.accion, 170))}')
+                exp.append(f'<b>{T(lang, "Acción", "Action")}:</b> {_e(f.accion)}')
             if f.responsable:
-                exp.append(f'<font color="#6b7c8c">{T(lang, "Responsable", "Owner")}: {_e(_corto(f.responsable, 60))}</font>')
+                exp.append(f'<font color="#6b7c8c">{T(lang, "Responsable", "Owner")}: {_e(f.responsable)}</font>')
             if not exp:
-                exp.append(_e(_corto(f.observacion or f.criterio, 220)))
+                exp.append(_e(f.observacion or f.criterio))
             est = f.estado_calc
             fecha = (f'<b>{_fecha(f.fecha_compromiso, lang)}</b><br/>{_pill(_EST_TXT[lang][est], C_EST[est])}'
                      if f.fecha_compromiso is not None and not pd.isna(f.fecha_compromiso)
@@ -815,9 +813,9 @@ def _bloque_soportes(sp, b, lang, hoy, n, link):
             for clave, g in sorted(abiertos.groupby(col), key=lambda z: -len(z[1])):
                 nombre = _FRENTE_TXT.get(clave, _FRENTE_TXT['otros'])
                 fch = g.fecha_compromiso.dropna()
-                resp = sorted({_corto(x, 40) for x in g.responsable if x})
+                resp = sorted({x.strip() for x in g.responsable if isinstance(x, str) and x.strip()})
                 filas.append([f'<b>{_e(nombre[0] if lang == "es" else nombre[1])}</b>', str(len(g)),
-                              _fecha(min(fch), lang) if len(fch) else '—', _e(', '.join(resp[:2])) or '—'])
+                              _fecha(min(fch), lang) if len(fch) else '—', _e(', '.join(resp)) or '—'])
             out.append(_tabla([T(lang, 'Frente de trabajo', 'Work front'), T(lang, 'Puntos', 'Points'),
                                T(lang, 'Próxima fecha', 'Next date'), T(lang, 'Responsables', 'Owners')], filas,
                               [62 * mm, 16 * mm, 28 * mm, UTIL - 106 * mm]))
@@ -827,8 +825,8 @@ def _bloque_soportes(sp, b, lang, hoy, n, link):
                 nombre = _FRENTE_TXT.get(clave, _FRENTE_TXT['otros'])
                 nombre = nombre[0] if lang == 'es' else nombre[1]
                 fch = g.fecha_compromiso.dropna()
-                puntos = '; '.join(_e(_corto(x, 85).rstrip('.…')) for x in g.titulo[:3]) + (' and more' if len(g) > 3 and lang == 'en' else ' y otros' if len(g) > 3 else '')
-                ent = sorted({_corto(x, 90).rstrip('.…') for x in g.get('entregable', []) if isinstance(x, str) and x.strip()})
+                puntos = '; '.join(_e(str(x).strip().rstrip('.…')) for x in g.titulo[:3]) + (' and more' if len(g) > 3 and lang == 'en' else ' y otros' if len(g) > 3 else '')
+                ent = sorted({x.strip().rstrip('.…') for x in g.get('entregable', []) if isinstance(x, str) and x.strip()})
                 n_ = len(g)
                 txt = T(lang, f'<b>{_e(nombre)}</b> — {n_} punto{"s" if n_ != 1 else ""}'
                               + (f', primer compromiso el {_fecha(min(fch), lang)}' if len(fch) else '') + f'. {puntos}.'
