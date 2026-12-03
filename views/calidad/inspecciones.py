@@ -532,6 +532,30 @@ def _excel_de(carpeta):
     return (prefer or xls or [None])[0]
 
 
+# Nombres de los programas del F-052 en ingles (el texto libre de hallazgos queda como se escribio en el Excel)
+_PROG_EN = (('construccion', 'Building infrastructure'), ('diseno de areas', 'Work area design'),
+            ('servicios', 'Utilities (air, water, power, transport, security)'), ('residuos', 'Waste (solid, liquid and hazardous)'),
+            ('equipos', 'Equipment and utensils'), ('manejo de materiales', 'Materials handling'),
+            ('gestion de servicios', 'Service management'),
+            ('medidas para la prevencion', 'Cross-contamination prevention (microbiological, physical, chemical)'),
+            ('limpieza', 'Cleaning and sanitation'), ('control de plagas', 'Pest control'),
+            ('higiene', 'Personal hygiene and staff facilities'), ('trazabilidad', 'Traceability and product recall'),
+            ('almacenamiento', 'Storage'), ('food defense', 'Food defense'), ('organico', 'Organic'))
+
+
+def prog_en(nombre):
+    import unicodedata
+    n = unicodedata.normalize('NFKD', str(nombre)).encode('ascii', 'ignore').decode().lower().strip()
+    return next((en for k, en in _PROG_EN if n.startswith(k)), nombre)
+
+
+def traducir_programas(df):
+    if idioma() == 'en' and df is not None and not df.empty and 'programa' in df.columns:
+        df = df.copy()
+        df['programa'] = df['programa'].map(prog_en)
+    return df
+
+
 def vista_bpa():
     carpetas, origen, error = fu.semanas('bpa')
     aviso_origen('bpa', origen, error)
@@ -571,9 +595,10 @@ def vista_bpa():
         return
     c_dl.download_button(tr('⬇ Descargar Excel', '⬇ Download Excel'), m['raw'], file_name=m.get('archivo') or 'F052.xlsx',
                          mime=fu.XLSX, use_container_width=True, key='bpa_dl')
-    items = m['items'].copy()
+    items = traducir_programas(m['items'].copy())
     anteriores = [x for x in inspecciones if x['semana'] <= m['semana']]
     tendencia, ultimo, cerrados = bpa.historial(anteriores)
+    ultimo = traducir_programas(ultimo)
     rec = dict(zip(ultimo.fila, ultimo.semanas_con_nc)) if not ultimo.empty else {}
     r = bpa.resumen(items)
     aplicables = r['criterios'] - r['no_aplica']
