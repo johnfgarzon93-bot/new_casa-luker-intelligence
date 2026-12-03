@@ -500,8 +500,6 @@ def titulo_corto(obs, criterio, titulo=''):
     t = re.sub(r'\s+', ' ', (obs or criterio or '')).strip()
     t = _ARRANQUES.sub('', t)
     t = _CORTES.split(t, maxsplit=1)[0].strip(' ,')
-    if len(t) > 68:
-        t = t[:68].rsplit(' ', 1)[0].rstrip(',') + '…'
     return t[:1].upper() + t[1:]
 
 
