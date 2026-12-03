@@ -104,6 +104,22 @@ def semana_desde_texto(texto: str):
     return None
 
 
+_TILDES = {'construccion': 'construcción', 'organico': 'orgánico', 'solidos': 'sólidos', 'liq ': 'líquidos ', 'liq.': 'líquidos',
+           'energia': 'energía', 'electrica': 'eléctrica', 'sanemiento': 'saneamiento', 'quimicos': 'químicos',
+           'hidraulica': 'hidráulica', 'areas': 'áreas', 'gestion': 'gestión', 'prevencion': 'prevención',
+           'microbiologica': 'microbiológica', 'fisica': 'física', 'quimica': 'química', 'capacitacion': 'capacitación', 'documentacion': 'documentación', 'trazabilidad': 'trazabilidad'}
+
+
+def nombre_programa(texto: str) -> str:
+    """Limpia el nombre del programa: espacios, parentesis, comas y tildes."""
+    t = re.sub(r'\s+', ' ', str(texto)).strip().lower()
+    t = re.sub(r'\(\s+', '(', re.sub(r'\s+\)', ')', t))
+    t = re.sub(r',(?=\S)', ', ', t)
+    for a, b in _TILDES.items():
+        t = re.sub(r'\b' + re.escape(a), b, t)
+    return t[:1].upper() + t[1:]
+
+
 def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
     """Lee un Excel F-052. Devuelve dict con metadatos y DataFrame 'items' (un criterio por fila)."""
     wb = openpyxl.load_workbook(io.BytesIO(contenido), data_only=True)
@@ -119,7 +135,8 @@ def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
                         ('observacion', 'observacion'), ('causa', 'analisis de causa'), ('accion', 'accion'),
                         ('responsable', 'responsable'), ('entregable', 'entregable'),
                         ('fecha_compromiso', 'fecha de cumplimiento'), ('estado', 'estado'),
-                        ('fecha_cierre', 'fecha de cierre'), ('evidencia', 'evidencia')) if t.startswith(pref)), None)
+                        ('fecha_cierre', 'fecha de cierre'), ('evidencia', 'evidencia'),
+                        ('titulo', 'hallazgo'), ('titulo', 'titulo')) if t.startswith(pref)), None)
                     if clave and clave not in cols:
                         cols[clave] = col
                 break
@@ -152,7 +169,7 @@ def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
         if not criterio or _norm(criterio).startswith(FILAS_RESUMEN) or programa is None:
             continue
         filas.append({
-            'fila': r, 'programa': programa.capitalize().replace('saneamiento', 'saneamiento').replace('sanemiento', 'saneamiento'),
+            'fila': r, 'programa': nombre_programa(programa),
             'criterio': re.sub(r'\s+', ' ', str(criterio)).strip(),
             'resultado': _resultado(g('resultado')),
             'observacion': (str(g('observacion')).strip() if g('observacion') not in (None, ' ') else ''),
@@ -160,6 +177,7 @@ def leer_f052(contenido: bytes, nombre: str = '', fecha_respaldo=None) -> dict:
             'responsable': str(g('responsable') or '').strip(), 'entregable': str(g('entregable') or '').strip(),
             'fecha_compromiso': _fecha(g('fecha_compromiso')),
             'estado': str(g('estado') or '').strip(), 'fecha_cierre': _fecha(g('fecha_cierre')),
+            'titulo': str(g('titulo') or '').strip(),
         })
     items = pd.DataFrame(filas)
     if items.empty:
