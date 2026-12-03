@@ -1,47 +1,68 @@
 # Manual – Inspecciones (Casa Luker Intelligence)
 
-## Uso semanal (lo único que hay que hacer)
-1. **Cajas**: en Drive › `Inspecciones/Cajas`, crear carpeta de la semana (`2026-S50`) y subir fotos, videos e informes.
-2. **BPA bodega**: en Drive › `Inspecciones/BPA Bodega`, crear carpeta de la semana (`2026-S50`) y dejar el Excel F-052 diligenciado.
-3. Listo. El portal lo muestra solo en máx. 5 minutos (o botón **↻ Actualizar carpetas**).
+Portal: https://casa-luker-intelligence.streamlit.app → Calidad › Inspecciones (pide código de acceso).
 
-Nombres de carpeta aceptados: `2026-S50`, `Semana 50 2026`, `2026-12-09`, `09-12-2026`. Si la fecha del Excel está vacía se usa la de la carpeta.
-El Excel debe conservar las columnas del F-052 (PROGRAMA, CRITERIO, RESULTADO, OBSERVACIÓN, causa, acción, responsable, entregable, fecha de cumplimiento).
-Recomendado: añadir columnas **ESTADO** y **FECHA DE CIERRE**; el portal las detecta solas y marca los hallazgos como Cerrados.
+## Uso semanal (lo único que hay que hacer)
+Las inspecciones se organizan por **semana laboral (lunes a viernes)**, desde la semana del 23 al 27 nov 2026.
+
+**BPA bodega**
+1. Diligenciar el Excel F-052 de la semana (copiar el de la semana anterior y actualizarlo).
+2. Portal → 🏭 Inspección BPA bodega → **➕ Cargar inspección de la semana**.
+3. Elegir la semana (por defecto la actual), subir el Excel. El portal valida el formato y muestra un resumen.
+4. **💾 Guardar en el portal**. El informe aparece al instante. Si la semana ya tenía Excel, se reemplaza.
+
+**Cajas**
+1. Portal → 📦 Inspección cajas → **➕ Cargar inspección de la semana**.
+2. Elegir la semana y subir fotos, PDF/Word/Excel y videos cortos (máx. 25 MB por archivo).
+3. Videos pesados: dejarlos en SharePoint/Teams y pegar el link en el recuadro de links (`Título | link`).
+4. **💾 Guardar en el portal**. Los archivos nuevos se suman a los de esa semana.
+
+Las semanas sin inspección aparecen en el selector con "⚠ sin inspección".
+
+## Reglas del Excel F-052
+El portal busca los encabezados por nombre; se pueden agregar/quitar filas, programas o columnas y cambiar el nombre de la hoja.
+Debe mantenerse:
+- Columnas que empiecen por **PROGRAMA**, **RESULTADO** y **Qué debe evaluar…** (criterio).
+- RESULTADO solo con: **Conforme / Mayor / Menor / Crítico / No aplica**.
+Opcionales (si existen se usan): Observación, Análisis de causa, Acción, Responsable, Entregable, Fecha de cumplimiento,
+**Estado**, **Fecha de cierre** (marcan las NC como cerradas) y **Hallazgo** (título corto de la tarjeta).
+Celdas opcionales arriba de la tabla: "Nombre del evaluador", "Fecha de evaluación", "Semana del".
 
 ## Cómo calcula
-- Cumplimiento por programa = criterios evaluados/aplicables − 20% por Crítica − 10% por Mayor − 5% por Menor. "No aplica" se excluye.
-- Estado: Cerrado (si hay fecha de cierre o estado cerrado), Vencido (fecha de cumplimiento pasada), Abierto.
+- Conformidad simple = conformes / criterios aplicables ("No aplica" excluido).
+- Cumplimiento ponderado por programa = 100% − 20% por Crítica − 10% por Mayor − 5% por Menor (regla del formato).
+- Estado: Cerrado (estado "cerrado" o fecha de cierre), Vencido (pasó la fecha de cumplimiento), Abierto.
 - Recurrencia: mismo criterio con NC en semanas anteriores. "Cerrados": NC de la semana anterior que ahora es Conforme.
+- Frentes: agrupación automática por palabras clave (puertas, agua, segregación, almacenamiento, limpieza, mantenimiento).
 
-## Configuración única (Google Drive)
-1. Google Cloud Console › crear proyecto › habilitar **Google Drive API**.
-2. IAM › Cuentas de servicio › crear › Claves › Agregar clave JSON (se descarga un .json).
-3. En Drive, compartir las carpetas `Cajas` y `BPA Bodega` con el correo de la cuenta de servicio (…@….iam.gserviceaccount.com) como **Lector**.
-4. Streamlit Cloud › app › Settings › Secrets, pegar:
-
+## Configuración única (Streamlit › app › Settings › Secrets)
 ```toml
 [codigos]
-inspecciones = "CODIGO-QUE-ELIJAN"
+inspecciones = "CODIGO-DE-ACCESO"
 
 [inspecciones]
-drive_carpeta_cajas = "https://drive.google.com/drive/folders/XXXX"
-drive_carpeta_bpa   = "https://drive.google.com/drive/folders/YYYY"
+inicio = "2026-11-23"          # primera semana de inspecciones
 
-[gcp_service_account]
-type = "service_account"
-project_id = "..."
-private_key_id = "..."
-private_key = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-client_email = "...@....iam.gserviceaccount.com"
-client_id = "..."
-token_uri = "https://oauth2.googleapis.com/token"
+[github]
+token  = "github_pat_XXXX"
+repo   = "johnfgarzon93-bot/new_casa-luker-intelligence"
+branch = "main"
 ```
-(Copiar cada valor del .json. Nunca subir el .json a GitHub.)
+### Crear el token de GitHub (5 min)
+1. GitHub → foto de perfil → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Nombre: `portal-inspecciones`. Expiration: la máxima permitida (anotar la fecha para renovarlo).
+3. Repository access: **Only select repositories** → `new_casa-luker-intelligence`.
+4. Permissions → Repository permissions → **Contents: Read and write**.
+5. Generate token → copiarlo (empieza por `github_pat_`) y pegarlo en Secrets. Nunca subirlo al repositorio.
 
-Sin Drive configurado, el portal lee `data/inspecciones/` del repositorio y permite subir el Excel a mano para verlo.
+Los archivos quedan en `data/inspecciones/bpa/AAAA-MM-DD/` y `data/inspecciones/cajas/AAAA-MM-DD/` (fecha = lunes de la semana).
+
+## Si algo falla
+- "Modo solo lectura": falta o venció el token → crear uno nuevo y pegarlo en Secrets.
+- Aviso amarillo "No se pudo leer…": el Excel cambió un encabezado clave; revisar las reglas del F-052.
+- Botón **↻ Actualizar** recarga los datos.
 
 ## Traspaso (antes del 15-dic-2026)
-- Mover las carpetas a una **unidad compartida** de la empresa (siguen funcionando si se comparten con la cuenta de servicio).
-- Transferir el repositorio GitHub y la app de Streamlit a una cuenta de la empresa; dejar el proyecto de Google Cloud con un dueño de la empresa.
-- Cambiar el código de acceso en Secrets cuando cambie el equipo.
+- Transferir el repositorio de GitHub y la app de Streamlit a una cuenta de la empresa y crear un token nuevo con esa cuenta.
+- Mover las carpetas de OneDrive personal (BPA, Quality Inspections) a un SharePoint/Teams del equipo.
+- Cambiar el código de acceso cuando cambie el equipo.
