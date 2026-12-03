@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from core.datos import leer_temperatura
+from core.datos import info_minuto_a_minuto, leer_minuto_a_minuto, leer_temperatura
 from core.i18n import tr
 from core.theme import NAVY, PANEL, AQUA, GOLD, SKY, MUTED  # noqa: F401
 
@@ -241,6 +241,20 @@ with st.container(key="mobile_comparison"):
    st.caption(tr('Centro de Londres · Observaciones horarias de Open-Meteo promediadas por día en el periodo seleccionado.', 'Central London · Open-Meteo hourly observations aggregated into daily averages for the selected period.'))
 
 if page!='Data & methodology':
- with st.expander(tr('Ver y exportar la tabla de datos', 'View and export source table')):
+ with st.expander(tr('📅 Ver y exportar tabla de datos diaria', '📅 View and export daily table')):
   st.dataframe(merged,use_container_width=True,hide_index=True)
   st.download_button(tr('Exportar periodo seleccionado (CSV)','Export selected period (CSV)'),merged.to_csv(index=False).encode('utf-8'),'dincer_temperature_london.csv',mime='text/csv')
+ with st.expander(tr('⏱️ Ver y exportar tabla de datos minuto a minuto', '⏱️ View and export minute-by-minute table')):
+  _info=info_minuto_a_minuto()   # archivo de la carpeta Temperatura en Drive cuyo nombre incluye 'minuto'
+  if _info is None:
+   st.info(tr('No hay archivo minuto a minuto en la carpeta Temperatura de Drive (el nombre debe incluir "minuto").',
+              'No minute-by-minute file in the Temperature Drive folder (its name must include "minuto").'))
+  elif st.toggle(tr(f'Cargar lecturas minuto a minuto · {_info["nombre"]}', f'Load minute-by-minute readings · {_info["nombre"]}'),key='temp_minuto'):
+   with st.spinner(tr('Leyendo el archivo minuto a minuto…', 'Reading the minute-by-minute file…')):
+    _mm,_col=leer_minuto_a_minuto(_info['ref'],_info['mime'],_info['modificado'],_info['nombre'])
+   _sel=_mm[(_mm[_col].dt.date>=start)&(_mm[_col].dt.date<=end)]
+   st.caption(tr(f'{len(_sel):,} lecturas entre {start} y {end} (filtro de fechas de arriba) · {len(_mm):,} en el archivo.',
+                 f'{len(_sel):,} readings between {start} and {end} (date filter above) · {len(_mm):,} in the file.'))
+   st.dataframe(_sel,use_container_width=True,hide_index=True)
+   st.download_button(tr('Exportar periodo seleccionado (CSV)','Export selected period (CSV)'),_sel.to_csv(index=False).encode('utf-8'),
+                      f'dincer_minuto_a_minuto_{start}_{end}.csv','text/csv',key='temp_minuto_csv')
