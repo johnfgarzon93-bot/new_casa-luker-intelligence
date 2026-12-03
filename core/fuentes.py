@@ -91,7 +91,9 @@ def _secretos(seccion: str) -> dict:
             import json
             return json.loads(st.secrets['gcp']['json'])
         return dict(st.secrets.get(seccion, {}))
-    except Exception:
+    except Exception as e:
+        if seccion == 'gcp_service_account':
+            st.warning(f'No se pudo leer la clave de Google en Secrets ([gcp] json): {type(e).__name__}: {str(e)[:150]}')
         return {}
 
 
