@@ -283,7 +283,7 @@ def semanas(clave: str) -> tuple:
             sueltos = [a for a in hijos if a.tipo != 'carpeta']
             from concurrent.futures import ThreadPoolExecutor
             subs = [a for a in hijos if a.tipo == 'carpeta']
-            listar = _listar_drive_todo if clave == 'cajas' else _listar_drive
+            listar = _listar_drive_todo   # con subcarpetas (ej. BPA / Soportes)
             with ThreadPoolExecutor(max_workers=8) as ex:   # todas las semanas a la vez
                 contenidos = list(ex.map(lambda c: listar(c.ref), subs))
             for c, arch in zip(subs, contenidos):
