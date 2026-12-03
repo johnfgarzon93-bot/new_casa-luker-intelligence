@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-from core.datos import ruta_csv_temperatura
+from core.datos import leer_temperatura
 from core.i18n import tr
 from core.theme import NAVY, PANEL, AQUA, GOLD, SKY, MUTED  # noqa: F401
 
@@ -24,13 +24,13 @@ N_OUT = tr('Temperatura exterior Londres', 'London outdoor temperature')
 N_FEEL = tr('Sensación térmica Londres', 'London feels-like temperature')
 N_LONDON = (N_OUT, N_FEEL)
 
-@st.cache_data
+@st.cache_data(ttl=600, show_spinner=False)
 def read_reconstruction():
-    file_path = ruta_csv_temperatura()
-    if file_path is None:
-        st.error(tr('No se encontró chart_reconstruction.csv. Agrégalo en la raíz del repositorio o en la carpeta data/.', 'chart_reconstruction.csv not found. Add it to the repository root or the data/ folder.'))
+    data, _origen, _aviso = leer_temperatura()   # Drive (carpeta Temperatura) o, como respaldo, el CSV del repositorio
+    if data is None:
+        st.error(tr('No se encontró el CSV de temperatura en la carpeta de Drive ni en el repositorio.', 'Temperature CSV not found in the Drive folder or the repository.'))
         st.stop()
-    data = pd.read_csv(file_path, parse_dates=['date'])
+    data = data.copy()
     required = {'date', 'temperature_c', 'series', 'source_quality'}
     if not required.issubset(data.columns):
         raise ValueError(f'Missing CSV columns: {required - set(data.columns)}')
@@ -49,6 +49,9 @@ def weather_data(lat,lon,first,last):
  return d.groupby('date',as_index=False)[['outside_c','feels_like_c']].mean()
 
 base=read_reconstruction()
+_, _origen, _aviso = leer_temperatura()
+if _aviso:
+ st.warning(_aviso)
 first_day = base.date.min().date()
 last_day = base.date.max().date()
 with st.expander(tr('⚙ Filtros y carga de datos', '⚙ Filters & data upload'),expanded=False):
@@ -57,6 +60,7 @@ with st.expander(tr('⚙ Filtros y carga de datos', '⚙ Filters & data upload')
  start=b.date_input(tr('Desde', 'From'),value=first_day,min_value=first_day,max_value=last_day,key='temp_desde')
  end=c.date_input(tr('Hasta', 'To'),value=last_day,min_value=first_day,max_value=last_day,key='temp_hasta')
  st.caption(tr('Clima: centro de Londres · Las condiciones exteriores se muestran solo como referencia.', 'Weather: Central London · Outdoor conditions are shown for comparison only.'))
+ st.caption(tr(f'🟢 Datos desde Google Drive · {_origen[6:]} · se actualiza cada 10 minutos.', f'🟢 Data from Google Drive · {_origen[6:]} · refreshes every 10 minutes.') if _origen.startswith('drive:') else tr('Datos guardados en el portal (respaldo).', 'Data stored in the portal (backup).'))
 
 source='chart'
 if uploaded:
