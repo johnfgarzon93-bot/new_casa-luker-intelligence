@@ -283,6 +283,7 @@ h3{font-size:1.05rem!important}
  [data-testid="stMarkdownContainer"] p{font-size:.92rem}
  .stButton button,.stDownloadButton button,.stLinkButton a{white-space:normal!important;min-height:2.6rem}
  [data-testid="stPlotlyChart"]{overflow:hidden}
+ html body div[data-testid="stRadio"] div[role="radiogroup"]{flex-wrap:wrap!important;overflow-x:visible!important;row-gap:.5rem!important}
 }
 </style>'''
 
