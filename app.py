@@ -11,6 +11,7 @@ st.set_page_config(page_title='Casa Luker | Intelligence', page_icon='◈',
 
 from core import theme, ui                                           # noqa: E402
 from core.i18n import selector, tr                                   # noqa: E402
+from core.acceso import exigir_clave_general                         # noqa: E402
 from core.registry import AREAS, PAGINA_INICIO, archivo, ruta        # noqa: E402
 
 theme.aplicar()
@@ -28,6 +29,7 @@ for area in AREAS:
 
 # El menu lateral queda oculto: la navegacion se hace desde las tarjetas del inicio.
 pagina = st.navigation(paginas, position='hidden')
+exigir_clave_general()   # una sola clave para todo el portal ([acceso] clave en Secrets)
 
 ui.migas(pagina.url_path)
 pagina.run()
