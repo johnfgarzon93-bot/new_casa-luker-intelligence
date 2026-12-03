@@ -13,6 +13,7 @@ from core import bpa
 from core import fuentes as fu
 from core.acceso import exigir_codigo
 from core.i18n import idioma, tr
+from core import traduccion as _trad
 from core.traduccion import traducir, traducir_df
 from core.theme import AQUA, GOLD, SKY
 from core.fuentes import Carpeta as Carpeta_
@@ -619,6 +620,9 @@ def vista_bpa():
             if cerrados:
                 _tc = traducir(list(cerrados))
                 cerrados = [_tc.get(c, c) for c in cerrados]
+        if not nc.empty and not _trad.disponible():
+            st.caption('⚠️ Automatic translation is not available right now; findings are shown as written in the Excel. '
+                       + ' · '.join(f'{k}: {v}' for k, v in _trad.ULTIMO_ERROR.items()))
 
     # ======================================================= TABLERO (siempre visible)
     tiles = ''.join([
