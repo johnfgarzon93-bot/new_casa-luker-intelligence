@@ -369,7 +369,7 @@ def _grafica_temp(tp, lang):
     lo = min(17.0, float(int(min(vals) - 0.5)))
     hi = max(21.0, float(int(max(vals) + 1.5)))
     t0 = datetime.combine(tp['lunes'], datetime.min.time())
-    dias = 7
+    dias = 7 if any(t.weekday() >= 5 for t, _ in serie) else 5
     seg = dias * 86400
 
     def X(t):
@@ -699,7 +699,7 @@ def _bpa_partes(b, lang, hoy):
     rec = dict(zip(ultimo.fila, ultimo.semanas_con_nc)) if not ultimo.empty else {}
     nc['semanas'] = [int(rec.get(f, 1)) for f in nc.fila]
     if lang == 'en' and not nc.empty:
-        campos = [c for c in ('titulo', 'causa', 'accion', 'responsable', 'observacion', 'criterio') if c in nc.columns]
+        campos = [c for c in ('titulo', 'causa', 'accion', 'responsable', 'observacion', 'criterio', 'entregable') if c in nc.columns]
         tr = traducir([x for c in campos for x in nc[c] if isinstance(x, str)])
         for c in campos:
             nc[c] = [tr.get(x, x) if isinstance(x, str) else x for x in nc[c]]
@@ -783,7 +783,8 @@ def _bloque_soportes(sp, b, lang, hoy, n, link):
         out.append(Paragraph(' '.join(partes), S['pj']))
     fotos = [(m, c) for m, c in (sp.get('miniaturas') or []) if m][:8]
     if fotos:
-        out += [Spacer(1, 2 * mm)] + _galeria([(m, _corto(c, 30)) for m, c in fotos], por_fila=4, alto=34 * mm)
+        out.append(Paragraph(T(lang, f'Fotos de soporte cargadas en Drive ({len(fotos)}):', f'Supporting photos uploaded to Drive ({len(fotos)}):'), S['small']))
+        out += [Spacer(1, 1 * mm)] + _galeria([(m, _corto(c, 30)) for m, c in fotos], por_fila=4, alto=34 * mm)
     if b:
         r, prog, nc, _ = _bpa_partes(b, lang, hoy)
         abiertos = nc[nc.estado_calc != 'Cerrado'] if not nc.empty else nc
@@ -814,6 +815,24 @@ def _bloque_soportes(sp, b, lang, hoy, n, link):
             out.append(_tabla([T(lang, 'Frente de trabajo', 'Work front'), T(lang, 'Puntos', 'Points'),
                                T(lang, 'Próxima fecha', 'Next date'), T(lang, 'Responsables', 'Owners')], filas,
                               [62 * mm, 16 * mm, 28 * mm, UTIL - 106 * mm]))
+            # comentario por frente: qué se encontró y qué soporte se espera para cerrarlo
+            out.append(Paragraph(T(lang, 'Comentario por frente de trabajo', 'Commentary by work front'), S['h3']))
+            for clave, g in sorted(abiertos.groupby(col), key=lambda z: -len(z[1])):
+                nombre = _FRENTE_TXT.get(clave, _FRENTE_TXT['otros'])
+                nombre = nombre[0] if lang == 'es' else nombre[1]
+                fch = g.fecha_compromiso.dropna()
+                puntos = '; '.join(_e(_corto(x, 85).rstrip('.…')) for x in g.titulo[:3]) + (' and more' if len(g) > 3 and lang == 'en' else ' y otros' if len(g) > 3 else '')
+                ent = sorted({_corto(x, 90).rstrip('.…') for x in g.get('entregable', []) if isinstance(x, str) and x.strip()})
+                n_ = len(g)
+                txt = T(lang, f'<b>{_e(nombre)}</b> — {n_} punto{"s" if n_ != 1 else ""}'
+                              + (f', primer compromiso el {_fecha(min(fch), lang)}' if len(fch) else '') + f'. {puntos}.'
+                              + (f' <i>Soporte esperado:</i> {_e("; ".join(ent[:2]))}.' if ent else
+                                 ' <i>Soporte esperado:</i> registro o foto antes/después del arreglo.'),
+                        f'<b>{_e(nombre)}</b> — {n_} point{"s" if n_ != 1 else ""}'
+                        + (f', first commitment on {_fecha(min(fch), lang)}' if len(fch) else '') + f'. {puntos}.'
+                        + (f' <i>Expected evidence:</i> {_e("; ".join(ent[:2]))}.' if ent else
+                           ' <i>Expected evidence:</i> record or before/after photo of the fix.'))
+                out += [Paragraph(txt, S['pj']), Spacer(1, 1.8 * mm)]
     out += _ver_drive(link, lang, T(lang, 'los soportes', 'the supporting evidence'))
     return out
 
@@ -839,15 +858,15 @@ def _resumen_ejecutivo(d, lang, hoy):
     lotes = (com or []) + (reg or [])
     if lotes:
         malos = [x for x in lotes if x.get('nc') or x.get('blooming')]
-        tiles.append((str(len(lotes)), T(lang, 'Referencias revisadas', 'References reviewed'), NAVY2))
+        tiles.append((str(len(lotes)), T(lang, 'Referencias revisadas' if len(lotes) != 1 else 'Referencia revisada', 'References reviewed' if len(lotes) != 1 else 'Reference reviewed'), NAVY2))
         det = ' · '.join(p for p in [T(lang, f'{len(com)} comerciales', f'{len(com)} commercial') if com else '',
                                      T(lang, f'{len(reg)} regulares', f'{len(reg)} regular') if reg else ''] if p)
-        msgs.append((VERDE, T(lang, f'Inspecciones: <b>{len(lotes)} referencias</b> ({det}) sin hallazgos y con 0 % blooming.',
-                              f'Inspections: <b>{len(lotes)} references</b> ({det}) with no findings and 0% blooming.'))
+        msgs.append((VERDE, T(lang, f'Inspecciones: <b>{len(lotes)} referencia{"s" if len(lotes) != 1 else ""}</b> ({det}) sin hallazgos y con 0 % blooming.',
+                              f'Inspections: <b>{len(lotes)} reference{"s" if len(lotes) != 1 else ""}</b> ({det}) with no findings and 0% blooming.'))
                     if not malos else
-                    (ROJO, T(lang, f'Inspecciones: {len(lotes)} referencias ({det}); <b>{len(malos)} con hallazgo</b> '
+                    (ROJO, T(lang, f'Inspecciones: {len(lotes)} referencia{"s" if len(lotes) != 1 else ""} ({det}); <b>{len(malos)} con hallazgo</b> '
                                    f'({", ".join(x["lote"] for x in malos[:3])}).',
-                             f'Inspections: {len(lotes)} references ({det}); <b>{len(malos)} with findings</b> '
+                             f'Inspections: {len(lotes)} reference{"s" if len(lotes) != 1 else ""} ({det}); <b>{len(malos)} with findings</b> '
                              f'({", ".join(x["lote"] for x in malos[:3])}).')))
     if b:
         r, prog, nc, _ = _bpa_partes(b, lang, hoy)
@@ -1057,6 +1076,7 @@ def temperatura_semana(df, col_fecha, lunes, fuente='minuto'):
     v = t[col]
     if fuente == 'diario':
         serie = [(pd.Timestamp(f).to_pydatetime() + timedelta(hours=12), float(x)) for f, x in zip(t[col_fecha], v)]
+        serie.sort()
     else:
         h = t.set_index(col_fecha)[col].resample('1h').mean().dropna()
         serie = [(i.to_pydatetime(), float(x)) for i, x in h.items()]
@@ -1121,37 +1141,48 @@ def recopilar(lunes: date) -> dict:
         except Exception:
             continue
         lun = bpa.lunes(bpa.semana_desde_texto(c.nombre)) or m.get('semana') or bpa.lunes(m['fecha'])
-        inspecciones.setdefault(lun, dict(m, semana=lun, archivo=a.nombre, link=a.link or c.link))
+        if lun not in inspecciones:
+            fotos = [x for x in c.archivos if x.tipo == 'imagen' and getattr(x, 'miniatura', '') and 'logo' not in x.nombre.lower()]
+            inspecciones[lun] = dict(m, semana=lun, archivo=a.nombre, link=a.link or c.link, fotos=fotos)
     if lunes in inspecciones:
         b = inspecciones[lunes]
         b['anteriores'] = [x for s, x in inspecciones.items() if s <= lunes]
         d['bpa'] = b
+        fotos_bpa = b.pop('fotos', [])[:8]
+        if fotos_bpa:   # fotos guardadas junto al F-052: se muestran como soporte del BPA
+            mb = fu.miniaturas(tuple((x.ref, x.miniatura) for x in fotos_bpa))
+            d['soportes'].setdefault('miniaturas', [])
+            d['soportes']['miniaturas'] += [(mb.get(x.ref), x.nombre.split(' / ')[-1]) for x in fotos_bpa if mb.get(x.ref)]
+    for x in inspecciones.values():
+        x.pop('fotos', None)
 
-    # temperatura: archivo minuto a minuto de la semana > minuto a minuto general > CSV diario
+    # temperatura: la serie diaria oficial del portal (chart_reconstruction, mediana ponderada por tiempo de las
+    # lecturas minuto a minuto), para que el informe diga lo mismo que la vista Temperatura.
+    # Solo si no hay dato diario para la semana se usa el archivo minuto a minuto.
     d['temperatura'] = None
     try:
-        from core.datos import info_minuto_a_minuto, leer_minuto_a_minuto
-        cands = [a for a in k['temperatura'] if a.nombre.lower().endswith(('.xlsx', '.xls', '.csv'))]
-        infos = [{'ref': a.ref, 'mime': a.mime, 'modificado': str(a.modificado), 'nombre': a.nombre} for a in cands]
-        g = info_minuto_a_minuto()
-        if g:
-            infos.append(g)
-        for inf in infos:
-            try:
-                mm, col = leer_minuto_a_minuto(inf['ref'], inf['mime'], inf['modificado'], inf['nombre'])
-                d['temperatura'] = temperatura_semana(mm, col, lunes, 'minuto')
-            except Exception:
-                d['temperatura'] = None
-            if d['temperatura']:
-                break
+        from core.datos import leer_temperatura
+        tdat, _, _ = leer_temperatura()
+        if tdat is not None:
+            d['temperatura'] = temperatura_semana(tdat, 'date', lunes, 'diario')
     except Exception:
         pass
     if not d['temperatura']:
         try:
-            from core.datos import leer_temperatura
-            tdat, _, _ = leer_temperatura()
-            if tdat is not None:
-                d['temperatura'] = temperatura_semana(tdat, 'date', lunes, 'diario')
+            from core.datos import info_minuto_a_minuto, leer_minuto_a_minuto
+            cands = [a for a in k['temperatura'] if a.nombre.lower().endswith(('.xlsx', '.xls', '.csv'))]
+            infos = [{'ref': a.ref, 'mime': a.mime, 'modificado': str(a.modificado), 'nombre': a.nombre} for a in cands]
+            g = info_minuto_a_minuto()
+            if g:
+                infos.append(g)
+            for inf in infos:
+                try:
+                    mm, col = leer_minuto_a_minuto(inf['ref'], inf['mime'], inf['modificado'], inf['nombre'])
+                    d['temperatura'] = temperatura_semana(mm, col, lunes, 'minuto')
+                except Exception:
+                    d['temperatura'] = None
+                if d['temperatura']:
+                    break
         except Exception:
             pass
     if not d['links'].get('temperatura') or d['links']['temperatura'] == d['link']:
