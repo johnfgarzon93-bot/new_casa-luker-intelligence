@@ -123,8 +123,17 @@ def cargar(clave):
     """Formulario para guardar la inspeccion de una semana en el portal (GitHub)."""
     es_bpa = clave == 'bpa'
     if not fu.github_configurado():
-        if es_bpa:
-            vista_previa_bpa()
+        # Sin guardado en el portal: las inspecciones se agregan subiendo los archivos a Drive
+        if fu.drive_configurado(clave):
+            enlace = f'https://drive.google.com/drive/folders/{fu.carpeta_drive(clave)}'
+            if es_bpa:
+                st.caption(tr(f'➕ Para agregar una semana, sube el Excel F-052 a la [carpeta BPA en Drive]({enlace}) con el nombre '
+                              'F-052_Inspeccion_BPA_AAAA-MM-DD.xlsx (fecha del lunes de la semana).',
+                              f'➕ To add a week, upload the F-052 Excel to the [BPA folder in Drive]({enlace}) named '
+                              'F-052_Inspeccion_BPA_YYYY-MM-DD.xlsx (Monday of the week).'))
+            else:
+                st.caption(tr(f'➕ Para agregar una semana, sube las fotos y documentos a la [carpeta en Drive]({enlace}).',
+                              f'➕ To add a week, upload photos and documents to the [Drive folder]({enlace}).'))
         return
     titulo = tr('➕ Cargar inspección de la semana', '➕ Upload this week\'s inspection')
     with st.expander(titulo, expanded=False):
